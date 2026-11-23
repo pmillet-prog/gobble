@@ -15,8 +15,31 @@ habituelle `npm start`, ce poste possède `.Tmp/gobble-development.json` avec
 lui ni `--local`, le démarrage ordinaire conserve les verrous de publication.
 La production ignore ce fichier et refuse `--local`. Un backend
 déjà démarré doit être relancé avec l’accord de Paul pour charger ce mode.
-Cela ouvre la roue après les manches 1 à 4 du tournoi normal, puis sa finale
-après les résultats de la manche 5. Les manches de grille restent inchangées.
+Ces réglages permettent la roue pour le premier tournoi de chaque heure paire
+(0 h, 2 h, 4 h… en Europe/Paris), dans chaque salle. Le choix est figé au début
+de l’introduction et annoncé aux clients par `wheelEnabled`. Le fichier
+`tournament-wheel-schedule.json` du dossier de données conserve les créneaux
+déjà utilisés après un redémarrage. Si le serveur démarre pendant une heure
+paire, le créneau en cours est ignoré, même s’il n’a pas été utilisé : la roue
+attend la prochaine heure paire. Le passage à une heure paire ne lance aucun
+tournoi et ne modifie pas celui en cours ; le choix se fait au départ du suivant.
+Les autres tournois utilisent les pauses,
+récompenses et classements classiques, sans cagnotte ni énigme de la roue.
+Dans les tournois sélectionnés, la roue s’ouvre après les manches 1 à 4, puis
+la finale après les résultats de la manche 5. Les grilles restent inchangées.
+
+La roue quotidienne est indépendante de ce planning, dans le menu des grilles
+du jour. `/api/daily/wheel` exige un compte authentifié : GET lit le lancer du
+jour, POST le réserve et crédite 10 à 500 gobblars. La table
+`daily_wheel_rewards` de `gobble.db` impose une récompense par compte et date
+de Paris. Le reçu, le solde et l’historique sont écrits dans la même transaction
+du worker de persistance. Le lancer se fait en glissant puis relâchant la roue,
+à la souris ou au doigt, ou avec le bouton automatique. La vitesse et le sens du
+geste sont conservés ; le serveur tire une orientation aléatoire et calcule le
+lancer physique, puis le client enchaîne le geste avec ce mouvement. Il n’y a ni
+seuil de beau lancer ni bonus de précision. Après le lancer, l’encart disparaît
+des grilles du jour jusqu’au renouvellement à minuit ; le résultat reste affiché
+jusqu’à sa fermeture.
 
 Les ateliers 3D, 2D, finale/relecture et annonces restent dans le menu dev. En
 production, leur entrée vérifie `/api/dev/workshops/access` avant de charger le
@@ -169,14 +192,13 @@ Les trophées, médailles et avatars du podium sont déterminés seulement une f
 la finale close. Recharger la page restitue les achats, la réponse et les mêmes
 échéances. Quitter une salle libère les timers et abonnements du satellite client.
 
-Le vote `wheel-future-2026-11` s’ouvre une fois par compte à partir de 100 manches
-(même compteur que le profil). `POST /api/infortune/vote` enregistre les choix
-multiples ou « Passer » ; une nouvelle validation remplace la réponse du compte.
-La proposition 8 exige une suggestion de 1 à 2 000 caractères. Les réponses sont
-persistées dans `wheel-votes.sqlite` du dossier de données du serveur.
-`GET /api/dev/infortune/votes` exige l’autorisation dev du compte et fournit les
-totaux, les votants, les choix et les suggestions. Le menu dev ouvre les résultats ;
-« À propos » permet aux comptes éligibles de modifier leur réponse.
+Le vote `wheel-future-2026-11` est clos depuis la mise à jour du 23 novembre.
+Le client ne monte plus le vote ni ses accès dans « À propos » et le menu dev.
+Les réponses restent conservées dans `wheel-votes.sqlite`, que le serveur
+n’ouvre plus. Les anciens clients reçoivent un état clos et non éligible sur
+`GET` et `POST /api/infortune/vote`, sans lecture ni écriture des réponses,
+afin de pouvoir quitter leur fenêtre obligatoire. L’ancien accès aux résultats
+`GET /api/dev/infortune/votes` répond `410 vote_closed` sans exposer de données.
 
 Dans l'atelier 3D : « Échange de cagnottes » → « Tester la manche 4 » rejoue
 l'intro et la chute des tuiles. « Tester le choix d'un échange » permet de

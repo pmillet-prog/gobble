@@ -36,7 +36,7 @@ export default function FlatWheelStage({ wheel, label }) {
     data-sequence={sequence?.sequence || "intro"} data-playing={String(sequence?.playing || false)}
     style={{ "--wheel-side": `${layout.side}px`, "--wheel-left": `${layout.left}px`, "--wheel-top": `${layout.top}px` }}>
     <div className="flat-wheel-stage__lights" aria-hidden="true" />
-    <header className="flat-wheel-stage__marquee"><span>GOBBLE PRÉSENTE</span><strong>LA ROUE <em>DE L’INFORTUNE</em></strong></header>
+    <header className="flat-wheel-stage__marquee"><span>GOBBLE PRÉSENTE</span><strong>LA ROUE <em>{wheel.daily ? 'QUOTIDIENNE' : 'DE L’INFORTUNE'}</em></strong></header>
     <p className="flat-wheel-stage__cue" role="status">{status}</p>
     <div className="flat-wheel-stage__ring" aria-hidden="true" />
     <div className="flat-wheel-stage__canvas" ref={wheel.canvasHost} role="img" aria-label={label} />
@@ -46,7 +46,7 @@ export default function FlatWheelStage({ wheel, label }) {
     {Number.isFinite(selfBank) && <div className="flat-wheel-stage__self"><span>Ta cagnotte</span><strong key={selfBank}>{money(selfBank)}</strong></div>}
     {result && <section className="flat-wheel-stage__result" data-kind={result.kind} aria-label="Résultat du lancer" role="status">
       <span>LA ROUE A PARLÉ</span><strong>{result.label}</strong>
-      <p>{CAPTIONS[result.kind] || "Un peu plus dans ta cagnotte !"}</p>
+      <p>{wheel.daily ? 'Des gobblars pour ton compte !' : CAPTIONS[result.kind] || "Un peu plus dans ta cagnotte !"}</p>
       <i aria-hidden="true">✦</i><i aria-hidden="true">✦</i>
     </section>}
   </div>;

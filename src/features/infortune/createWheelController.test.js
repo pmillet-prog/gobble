@@ -150,6 +150,52 @@ test("pointer cancellation restores the starting position without producing a re
   assert.equal(app.results.length, 0);
 });
 
+test('a manual daily gesture requests one spin, joins its motion continuously and has no quality bonus', () => {
+  for (const direction of [-1, 1]) {
+    const requests = [];
+    const app = harness({ onSpinRequest: value => requests.push(value), pawlModel: NEEDLE_PAWL, pegRadius: 1.3 });
+    app.controller.beginDrag(0);
+    app.advance(30); app.controller.drag(direction, 30, direction * .4);
+    app.advance(30); app.controller.drag(direction * 2, 60, direction * .8);
+    assert.equal(app.controller.endDrag(), true);
+    assert.equal(app.view.phase, 'awaiting');
+    assert.equal(requests.length, 1);
+    assert.equal(Math.sign(requests[0].velocity), direction);
+    assert.equal(requests[0].quality, undefined);
+    assert.equal(app.controller.beginDrag(0), false);
+    assert.equal(app.controller.autoLaunch(), false);
+    assert.equal(app.controller.endDrag(), false);
+    app.advance(500);
+    assert.equal(app.results.length, 0, 'no local result before the server receipt');
+    const releaseAngle = app.snapshot.angle;
+    const spin = { angle: 2, velocity: requests[0].velocity };
+    assert.equal(app.controller.playRecordedSpin(spin), true);
+    assert.equal(app.snapshot.angle, releaseAngle, 'the wheel must not jump at the server reply');
+    assert.equal(app.controller.playRecordedSpin(spin), false);
+    app.finish();
+    const reference = harness({ pawlModel: NEEDLE_PAWL, pegRadius: 1.3 });
+    reference.controller.playRecordedSpin(spin); reference.finish();
+    assert.deepEqual(app.results, reference.results);
+    assert.equal(app.results[0].launchQuality, undefined);
+    assert.equal(requests.length, 1);
+    assert.equal(app.frames.size, 0);
+    app.controller.dispose(); reference.controller.dispose();
+  }
+});
+
+test('cancelled daily gestures spend nothing and a closed wheel ignores a late receipt', () => {
+  const requests = [];
+  const app = harness({ onSpinRequest: value => requests.push(value) });
+  app.controller.beginDrag(0); app.advance(30); app.controller.drag(1, 30, .4);
+  app.controller.cancelGesture();
+  assert.equal(requests.length, 0);
+  app.controller.autoLaunch();
+  assert.equal(requests.length, 1);
+  app.controller.dispose();
+  assert.equal(app.controller.playRecordedSpin({ angle: 2, velocity: 12 }), false);
+  assert.equal(app.frames.size, 0);
+});
+
 test("drag rendering and audio use the same contact; a weak release lets the pawl settle", () => {
   const app = harness(), initial = app.snapshot.angle;
   app.controller.beginDrag(0);

@@ -8,7 +8,7 @@ export const RESULT_TILE_CENTER = 161;
 export function resultTilePose(result, wheelAngle) {
   const angle = wheelAngle + (result.index + 0.5) * SECTOR_ANGLE;
   const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -angle);
-  const top = TILE_BASE + tileExtrusion(result.index, result.kind === "bonus" || result.amount === 1000).depth + TILE_BEVEL + (result.kind === "exchange" ? 0.72 : 0);
+  const top = TILE_BASE + tileExtrusion(result.index, result.golden || result.kind === "bonus" || result.amount === 1000).depth + TILE_BEVEL + (result.kind === "exchange" ? 0.72 : 0);
   return {
     position: new Vector3(0, 0, -RESULT_TILE_CENTER).applyQuaternion(rotation).add(new Vector3(0, top + 0.045, 0)),
     quaternion: rotation.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2)),

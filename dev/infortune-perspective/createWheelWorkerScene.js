@@ -51,7 +51,7 @@ export async function createWheelWorkerScene(endpoint, projection, onError, onSt
   try {
     onStatus({ phase: 'loading', message: 'Installation du plateau 3D…' });
     await endpoint.call(id, 'create', [view(projection), { profile: options.profile, contestants: options.contestants,
-      exchangeEnabled: options.exchangeEnabled, reusedContext: options.reusedContext, portraits,
+      exchangeEnabled: options.exchangeEnabled, sectors: options.sectors, hubTitle: options.hubTitle, reusedContext: options.reusedContext, portraits,
       diagnostic: !!options.onBenchmark, pixelRatio: window.devicePixelRatio || 1 }], portraits.map(portrait => portrait.image));
   } catch (error) {
     unsubscribe(); for (const portrait of portraits) portrait.image.close(); throw error;

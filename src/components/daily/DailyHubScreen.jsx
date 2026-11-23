@@ -15,6 +15,7 @@ import {
 import useDailySpecialRecap from "./useDailySpecialRecap.js";
 import useDailyHistoryWords from "./useDailyHistoryWords.js";
 import DailyHistoryWords from "./DailyHistoryWords.jsx";
+import DailyWheelEntry from '../../features/dailyWheel/DailyWheelEntry.jsx';
 import { isOwnDailyEntry } from "./dailySpecialRecapModel.js";
 import {
   DAILY_PLAYABLE_MODES,
@@ -900,6 +901,8 @@ export default function DailyHubScreen({
                 </div>
               ) : null}
             </div>
+
+            <DailyWheelEntry key={installId} />
 
             {!dailyBoard.ready ? (
               <div className="text-sm font-semibold text-amber-500">Grilles en préparation...</div>

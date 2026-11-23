@@ -15,6 +15,7 @@ import {
 } from "../stats/vocabularyService.js";
 import {
   addGobblars,
+  dailyWheel,
   payFinaleLetter,
   getGobblarProfileReadOnly,
   getGobblarsHistory,
@@ -72,6 +73,7 @@ async function handleJob(type, payload) {
   if (type === "addGobblars") {
     return addGobblars(payload || {});
   }
+  if (type === 'dailyWheel') return dailyWheel(payload);
   if (type === 'payFinaleLetter') return payFinaleLetter(payload);
   if (type === 'readFinaleWallet') return getGobblarProfileReadOnly(payload?.installId);
   if (type === "getGobblarsHistory") return getGobblarsHistory(payload || {});

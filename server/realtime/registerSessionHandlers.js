@@ -2,6 +2,7 @@ import { isSessionRoundDisplayable } from "./sessionSnapshotState.js";
 import { getSocketDeviceKind } from "./clientDeviceKind.js";
 import { getPlayerLastActivityAt } from "./createPlayerInactivityController.js";
 import { readTournamentParticipation } from './tournamentParticipation.js';
+import { canFinishCurrentTournament } from '../playtime/tournamentPlaytime.js';
 
 export function registerSessionHandlers(
   socket,
@@ -67,11 +68,6 @@ export function registerSessionHandlers(
       cb?.(buildModerationBanResponse(activeBan));
       return;
     }
-    const playtimeStatus = getPlaytimeLimitStatus(identity.userId);
-    if (playtimeStatus?.active && playtimeStatus.exhausted) {
-      cb?.({ ...buildPlaytimeBlockedResponse(playtimeStatus), available: false });
-      return;
-    }
     const installId = identity.installId;
     const roomId = payload?.roomId;
     if (!installId || !roomId) {
@@ -88,6 +84,12 @@ export function registerSessionHandlers(
       return;
     }
     const match = findPlayerByInstallId(room, installId);
+    const playtimeStatus = getPlaytimeLimitStatus(identity.userId);
+    if (playtimeStatus?.active && playtimeStatus.exhausted &&
+        !canFinishCurrentTournament(room, match?.player, identity)) {
+      cb?.({ ...buildPlaytimeBlockedResponse(playtimeStatus), available: false });
+      return;
+    }
     if (!match?.player) {
       cb?.({ ok: true, available: false });
       return;
@@ -166,11 +168,6 @@ export function registerSessionHandlers(
       cb?.(buildModerationBanResponse(activeBan));
       return;
     }
-    const playtimeStatus = getPlaytimeLimitStatus(identity.userId);
-    if (playtimeStatus?.active && playtimeStatus.exhausted) {
-      cb?.(buildPlaytimeBlockedResponse(playtimeStatus));
-      return;
-    }
     const nick = typeof payload === "string" ? payload : payload?.nick;
     const token = typeof payload === "object" ? payload?.clientId : null;
     const installId = identity.installId;
@@ -214,6 +211,12 @@ export function registerSessionHandlers(
     }
 
     const resumedPlayer = resumeSocketId ? room.players.get(resumeSocketId) : null;
+    const playtimeStatus = getPlaytimeLimitStatus(identity.userId);
+    if (playtimeStatus?.active && playtimeStatus.exhausted &&
+        !canFinishCurrentTournament(room, resumedPlayer, identity)) {
+      cb?.(buildPlaytimeBlockedResponse(playtimeStatus));
+      return;
+    }
     if (payload?.automaticResume && resumedPlayer &&
         playerInactivity?.expirePlayerIfIdle(room, resumeSocketId, resumedPlayer)) {
       cb?.({ ...playerInactivity.getIdleExit(identity), ok: false });

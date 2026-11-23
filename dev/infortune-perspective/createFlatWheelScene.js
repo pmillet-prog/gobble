@@ -24,7 +24,7 @@ function wheelArtwork(sectors = WHEEL_SECTORS, onlyIndex = null) {
   }
   sectors.forEach((sector, index) => {
     if (onlyIndex !== null && index !== onlyIndex) return;
-    const golden = sector.kind === "bonus" || sector.amount === 1000;
+    const golden = sector.golden || sector.kind === "bonus" || sector.amount === 1000;
     wedge(ctx, index * slice, (index + 1) * slice);
     if (golden) {
       const gold = ctx.createLinearGradient(-100, -240, 180, 180);
@@ -65,11 +65,11 @@ function drawPawl(ctx, bend, model) {
 
 // A genuine Canvas 2D backend. No WebGL context, studio assets or avatar engine.
 // The controller, launch game and camera/audio clocks stay with the caller.
-export function createFlatWheelScene(canvas, initialProjection, onStageChange, exchangeEnabled = false, { onFrame } = {}) {
+export function createFlatWheelScene(canvas, initialProjection, onStageChange, exchangeEnabled = false, { onFrame, sectors: customSectors, hubTitle = ['ROUE DE', 'L’INFORTUNE'] } = {}) {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas 2D unavailable");
-  const artwork = wheelArtwork();
-  const sectors = infortuneSectors(exchangeEnabled);
+  const artwork = wheelArtwork(customSectors);
+  const sectors = customSectors || infortuneSectors(exchangeEnabled);
   const overlays = exchangeEnabled ? EXCHANGE_SECTOR_INDICES.map(index => wheelArtwork(sectors, index)) : [];
   let exchangeProgress = 0;
   let projection = initialProjection, state = { angle: 0, pawl: 0, pawlModel: NEEDLE_PAWL }, phase = "ready", disposed = false;
@@ -102,7 +102,7 @@ export function createFlatWheelScene(canvas, initialProjection, onStageChange, e
     hub.addColorStop(0, "#3f6172"); hub.addColorStop(.5, "#10283a"); hub.addColorStop(1, "#040e1d");
     circle(ctx, 320, 334, 74, "#e1b76d"); circle(ctx, 320, 334, 69, hub);
     ctx.textAlign = "center"; ctx.fillStyle = "#f0d498"; ctx.font = "bold 14px Georgia";
-    ctx.fillText("ROUE DE", 320, 313); ctx.fillText("L’INFORTUNE", 320, 334);
+    ctx.fillText(hubTitle[0], 320, 313); ctx.fillText(hubTitle[1], 320, 334);
     ctx.fillStyle = "#f8ecd4"; ctx.font = "bold 16px Georgia"; ctx.fillText("GOBBLE", 320, 362);
     drawPawl(ctx, state.pawl, state.pawlModel || NEEDLE_PAWL);
     onFrame?.(frameStart, performance.now() - frameStart, sequence?.playing || ["spinning", "dragging"].includes(phase));

@@ -6,6 +6,7 @@ export function readPlayerBank(room, player) {
   const key = infortunePlayerKey(player);
   const finale = room.infortuneFinale?.snapshot(key);
   return { ok: true, roomId: room.id,
+    enabled: !!(finale || !room.currentRound?.training && (room.tournament?.wheelEnabled || room.tournament?.infortune)),
     tournamentId: finale?.finale.tournamentId ?? room.tournament?.id ?? null,
     bank: finale?.snapshot?.bank ?? room.tournament?.infortune?.banks.get(key) ?? 0 };
 }

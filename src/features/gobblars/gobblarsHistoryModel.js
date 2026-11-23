@@ -9,6 +9,7 @@ const labels = {
   infortune_letter_refund: "Finale de la roue · achat annulé",
   infortune_finale: "Finale de la roue · cagnotte convertie",
   infortune_bonus: "Roue de l’infortune · Bonus",
+  daily_wheel: "Roue quotidienne",
   avatar_starter: "Cadeau de bienvenue · avatars",
   avatar_face_gift: "Cadeau · visages gratuits",
   avatar_unlock: "Achat d’éléments d’avatar",

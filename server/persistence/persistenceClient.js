@@ -138,6 +138,7 @@ export function createPersistenceClient() {
     addGobblars(payload) {
       return call("addGobblars", payload);
     },
+    dailyWheel(payload) { return call('dailyWheel', payload); },
     payFinaleLetter(payload) { return call('payFinaleLetter', payload); },
     readFinaleWallet(payload) { return call('readFinaleWallet', payload); },
     getGobblarsHistory(payload) {

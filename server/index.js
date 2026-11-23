@@ -22,10 +22,11 @@ import { createWheelBonusReward } from './infortune/wheelBonusReward.js';
 import { chooseTournamentFinalePuzzle } from "./infortune/finalePuzzle.js";
 import { INFORTUNE_FINALE_INTRO_MS, INFORTUNE_FINALE_DURATION_MS, INFORTUNE_FINAL_RANKING_MS } from "../shared/infortuneTournamentFinale.js";
 import { infortuneTournamentEnabled } from "../shared/releaseScope.js";
+import { createTournamentWheelSchedule } from './infortune/tournamentWheelSchedule.js';
+import { registerDailyWheelRoutes } from './daily/registerDailyWheelRoutes.js';
 import { registerWorkshopAccess } from "./realtime/registerWorkshopAccess.js";
 import { registerWheelDiagnosticRoutes } from "./infortune/registerWheelDiagnosticRoutes.js";
 import { registerWheelVoteRoutes } from "./infortune/registerWheelVoteRoutes.js";
-import { createWheelVoteRepository } from "./infortune/wheelVoteRepository.js";
 import { createWheelDiagnosticRepository } from "./infortune/wheelDiagnosticRepository.js";
 
 import {
@@ -239,7 +240,6 @@ import {
 } from "./stats/teamDuelService.js";
 import {
   initPlayerProfileService,
-  getPlayerRoundCount,
   getPublicPlayerProfileByUserId,
 } from "./stats/playerProfileService.js";
 import { applyPendingScoreRecordRollback } from "./stats/scoreRecordRollbackService.js";
@@ -292,6 +292,7 @@ import {
   listActivePlaytimeLimits,
   setPlaytimeLimit,
 } from "./playtime/playtimeLimitService.js";
+import { enforcePlaytimeLimitsBetweenTournaments } from "./playtime/tournamentPlaytime.js";
 
 process.on("unhandledRejection", (reason) => {
   console.error("Unhandled promise rejection", reason);
@@ -1786,12 +1787,17 @@ registerWheelDiagnosticRoutes(app, {
   repository: wheelDiagnosticRepository,
 });
 
-const wheelVoteRepository = createWheelVoteRepository({ filename: () => path.join(RUNTIME_DATA_DIR, "wheel-votes.sqlite") });
-registerWheelVoteRoutes(app, {
+registerWheelVoteRoutes(app);
+
+registerDailyWheelRoutes(app, {
   readAccount: async request => (await getAuthFromCookieHeader(request.headers.cookie))?.user,
-  isAllowed: areDevToolsAllowedForAccount,
-  readRoundCount: getPlayerRoundCount,
-  repository: wheelVoteRepository,
+  persistence: persistenceClient,
+  onBalance(userId, balance) {
+    clearThemeProfileResponseCache(String(userId));
+    for (const client of io.sockets.sockets.values()) {
+      if (Number(client.data?.authUser?.id) === Number(userId)) client.emit('gobblarsBalanceUpdated', { balance });
+    }
+  },
 });
 
 // ===== SERVE FRONT VITE (dist) =====
@@ -1803,7 +1809,6 @@ app.get("*", (req, res) => {
 
 
 const server = http.createServer(app);
-server.once("close", () => { void wheelVoteRepository.close().catch(error => console.error("[wheel-votes] close failed", error.message)); });
 server.once("close", () => { void wheelDiagnosticRepository.close().catch(error => console.error("[wheel-diagnostics] close failed", error.message)); });
 const io = new Server(server, {
   cors: {
@@ -3777,6 +3782,20 @@ function createTournamentState(roomConfig) {
   };
 }
 
+const tournamentWheelSchedule = createTournamentWheelSchedule({
+  filename: path.join(RUNTIME_DATA_DIR, 'tournament-wheel-schedule.json'),
+});
+
+function selectTournamentWheel(room) {
+  try {
+    return tournamentWheelSchedule.select(room, { enabled: infortuneTournamentEnabled(process.env) });
+  } catch (error) {
+    console.warn(`[${room.id}] wheel schedule unavailable; starting a classic tournament`, error.message);
+    room.tournament.wheelEnabled = false;
+    return false;
+  }
+}
+
 function resetTournament(room) {
   room.tournament = createTournamentState(room.config);
   room.devForcedRoundPickCache = new Map();
@@ -4028,6 +4047,7 @@ function startMiniTournamentIntro(room) {
   if (lobby.countdownTimer) clearTimeout(lobby.countdownTimer);
   lobby.countdownTimer = null;
   lobby.countdownEndsAt = null;
+  selectTournamentWheel(room);
   lobby.introEndsAt = Date.now() + MINI_TOURNAMENT_INTRO_MS;
   emitTournamentLobby(room);
   io.to(room.id).emit("miniTournamentIntroStarted", buildTournamentLobbyPayload(room));
@@ -4485,6 +4505,7 @@ function buildTournamentLobbyPayload(room) {
     serverNow: now,
     phase,
     isOpen: isLobbyOpen,
+    wheelEnabled: room.tournament?.wheelEnabled === true,
     readyCount: readyActive.length,
     readyTotalCount: readyTotal.length,
     readyThreshold,
@@ -4541,6 +4562,7 @@ function enterInterTournamentLobby(room) {
   room.breakState = null;
   cancelBufferedPreparedGrid(room);
   resetTournamentLobby(room);
+  enforceRoomPlaytimeLimits(room);
   emitTournamentLobby(room);
   emitPlayers(room);
   emitRoomsStats();
@@ -4853,30 +4875,12 @@ function removeSocketPlayerFromRoom(room, targetSocketId, notice) {
   return true;
 }
 
-function enforcePlaytimeLimitsAtTournamentStart(room) {
-  if (!room?.players?.size) return;
-  const removals = [];
-  for (const [socketId, player] of room.players.entries()) {
-    if (isBotToken(player?.token)) continue;
-    const userId = Number(player?.userId);
-    if (!Number.isInteger(userId) || userId <= 0) continue;
-    const status = getPlaytimeLimitStatus(userId);
-    if (!status?.active || !status.exhausted) continue;
-    removals.push({
-      socketId,
-      notice: {
-        type: "playtime_limit",
-        action: "playtime_limit_exhausted",
-        roomId: room.id,
-        message:
-          "Ton contrôle de temps est arrivé à zéro. Tu peux revenir au live demain.",
-        playtimeLimit: status,
-      },
-    });
-  }
-  for (const removal of removals) {
-    removeSocketPlayerFromRoom(room, removal.socketId, removal.notice);
-  }
+function enforceRoomPlaytimeLimits(room) {
+  enforcePlaytimeLimitsBetweenTournaments(room, {
+    getPlaytimeLimitStatus,
+    isBotToken,
+    removeSocketPlayerFromRoom,
+  });
 }
 
 function isPlayerConnected(player) {
@@ -5058,7 +5062,7 @@ function buildRoundSubmissionSolutions(round) {
 }
 
 function getInfortunePolicy(room) {
-  const policy = infortuneRoundPolicy({ enabled: infortuneTournamentEnabled(process.env),
+  const policy = infortuneRoundPolicy({ enabled: room.tournament?.wheelEnabled === true,
     training: !!room.currentRound?.training, round: room.currentRound?.tournamentRound || 1,
     totalRounds: room.tournament?.totalRounds || TOURNAMENT_TOTAL_ROUNDS });
   return policy ? { ...policy, plateauVersion: INFORTUNE_PLATEAU_VERSION } : null;
@@ -5138,6 +5142,7 @@ function buildRoundStartedPayload(room) {
     roundNumber: round.roundNumber,
     tournament: {
       id: isTrainingRound ? null : room.tournament?.id || null,
+      wheelEnabled: !isTrainingRound && room.tournament?.wheelEnabled === true,
       round: currentTournamentRound,
       totalRounds,
       isFinalRound: !isTrainingRound && currentTournamentRound === totalRounds,
@@ -9241,6 +9246,7 @@ function submitWordForNick(
   const liveGobblesNow =
     (scoreGobbleAllowed && isMaxPossiblePts ? 1 : 0) + (isMaxPossibleLen ? 1 : 0);
   const liveGobblarsNow = liveGobblesNow * GOBBLARS_PER_GOBBLE;
+  const wheelGobble = !room.currentRound?.training && room.tournament?.wheelEnabled === true;
   if (persistentProgressAllowed && !isBotPlayer && playerInstallId && liveGobblarsNow > 0) {
     void persistenceClient.addGobblars({
       installId: playerInstallId,
@@ -9263,6 +9269,7 @@ function submitWordForNick(
         clearThemeProfileResponseCache(playerInstallId);
         emitToInstallId(room, playerInstallId, "gobblarsAwarded", {
           kind: "live_gobble",
+          wheelEnabled: wheelGobble,
           gobbles: liveGobblesNow,
           roomId: room.id,
           roundId,
@@ -10525,7 +10532,8 @@ async function runStartRoundForRoom(room, options = {}) {
     tournamentRound = 1;
   }
   if (!trainingRound && tournamentRound === 1) {
-    enforcePlaytimeLimitsAtTournamentStart(room);
+    selectTournamentWheel(room);
+    enforceRoomPlaytimeLimits(room);
   }
 
   const tournamentPlan = planOverride || getTournamentRoundPlan(room, tournamentRound);
@@ -11645,7 +11653,7 @@ async function endRoundForRoom(room) {
     breakMs = TOURNAMENT_END_TOTAL_BREAK_MS;
     breakKind = "tournament_end";
     tournamentSummaryAt = Date.now() + TOURNAMENT_RESULTS_BREAK_MS;
-    const puzzle = infortuneTournamentEnabled(process.env)
+    const puzzle = t.wheelEnabled === true
       ? chooseTournamentFinalePuzzle({ local: process.env.NODE_ENV !== "production" && process.env.GOBBLE_LOCAL_INFORTUNE_ENABLED === "1",
         recentIds: room.infortuneRecentPuzzles || [] }) : null;
     if (puzzle) {

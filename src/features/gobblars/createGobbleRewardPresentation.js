@@ -21,7 +21,7 @@ export function createGobbleRewardPresentation({ getKernel, store, timers, now, 
   function startRound(value) {
     if (!active(value) || same(value)) return;
     reset();
-    if (value.training || !(value.infortune?.enabled || value.tournament?.id)) return;
+    if (value.training || !(value.infortune?.enabled || value.tournament?.wheelEnabled || value.infortuneFinale)) return;
     round = { roomId: value.roomId, roundId: value.roundId, wallet: 0, receipts: new Set(), ended: false, presented: false };
   }
   function settle() {

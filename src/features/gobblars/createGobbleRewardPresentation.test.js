@@ -21,6 +21,17 @@ function harness() {
     dispose() { presentation.reset(); kernel.dispose(); assert.equal(jobs.size, 0); } };
 }
 
+test('classic tournaments keep their immediate gobblar reward without a wheel-bank animation', () => {
+  const h = harness();
+  const classic = { ...h.start, roundId: 'classic', infortune: null, tournament: { id: 'classic', wheelEnabled: false } };
+  h.presentation.startRound(classic);
+  h.presentation.award({ ...h.award, roundId: 'classic', wheelEnabled: false });
+  h.presentation.endRound({ ...classic, tournament: { ...classic.tournament, roundAwarded: { Alice: { gobbles: 2 } } } });
+  assert.equal(h.store.getState().walletWithheld, 0);
+  assert.equal(h.store.getState().gobbleReward, null);
+  h.dispose();
+});
+
 test('actual Gobble receipts split into two gains only when results are displayed, then release both counters once', () => {
   const h = harness(); h.presentation.award(h.award); h.presentation.award(h.award);
   assert.equal(h.store.getState().walletWithheld, 10);

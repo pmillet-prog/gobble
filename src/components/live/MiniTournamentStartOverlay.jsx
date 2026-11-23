@@ -109,6 +109,7 @@ export default function MiniTournamentStartOverlay({
   const showCountdown = phase === "countdown" && countdownLeft > 0;
   const showIntro = phase === "intro" && introLeft > 0;
   const showPreparing = !!preparing;
+  const withWheel = lobby?.wheelEnabled === true;
   if (!showCountdown && !showIntro && !showPreparing) return null;
 
   if (showPreparing) {
@@ -138,14 +139,14 @@ export default function MiniTournamentStartOverlay({
       aria-label={
         showCountdown
           ? `Départ du mini-tournoi dans ${countdownLeft} secondes`
-          : "Début du mini-tournoi"
+          : withWheel ? "Début du tournoi avec la roue" : "Début du mini-tournoi"
       }
     >
       <style>{styles}</style>
       <div className="mini-tournament-start-banner-card">
         {showCountdown ? (
           <>
-            <div className="mini-tournament-start-kicker">Mini-tournoi</div>
+            <div className="mini-tournament-start-kicker">{withWheel ? "Tournoi avec la roue" : "Mini-tournoi"}</div>
             <div className="mini-tournament-start-title">
               Départ dans <span className="mini-tournament-start-count tabular-nums">{countdownLeft}</span>
             </div>
@@ -153,9 +154,9 @@ export default function MiniTournamentStartOverlay({
         ) : (
           <>
             <div className="mini-tournament-start-kicker">C'est parti</div>
-            <div className="mini-tournament-start-title">Début du mini-tournoi</div>
+            <div className="mini-tournament-start-title">{withWheel ? "Tournoi avec la roue" : "Début du mini-tournoi"}</div>
             <div className="mini-tournament-start-detail">
-              5 manches · finale ×2 · les gobbles peuvent faire basculer le classement
+              {withWheel ? "4 lancers · cagnottes · énigme finale" : "5 manches · finale ×2 · les gobbles peuvent faire basculer le classement"}
             </div>
           </>
         )}

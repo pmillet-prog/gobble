@@ -41,3 +41,13 @@ test("an economy event arriving during a snapshot forces a fresh read", () => {
   h.run(0); assert.equal(h.requests.length, 2); h.reply(200);
   assert.equal(h.feature.store.getState().bank, 200); h.kernel.dispose();
 });
+
+test('the server enables the bank only for wheel tournaments, including before the first reward', () => {
+  const h = harness();
+  h.requests.at(-1).ack({ ok: true, roomId: 'room', tournamentId: 'wheel', bank: 0, enabled: true });
+  assert.equal(h.feature.store.getState().bankEnabled, true);
+  h.handlers.roundStarted({ roomId: 'room' }); h.run(0);
+  h.requests.at(-1).ack({ ok: true, roomId: 'room', tournamentId: 'classic', bank: 0, enabled: false });
+  assert.equal(h.feature.store.getState().bankEnabled, false);
+  h.kernel.dispose();
+});

@@ -25,8 +25,8 @@ import { VIEWPORT_EVENTS } from "../layout/createViewportEventHub.js";
 import { getBroadcastMessageKey } from "../home/homeViewModel.js";
 import { INFORTUNE_CLIENT_ENABLED } from '../infortune/infortuneAvailability.js';
 
-export const PATCH_NOTES_VERSION = "2026-11-07";
-export const PATCH_NOTES_RELEASE_TS = Date.parse("2026-11-07T00:00:00+01:00");
+export const PATCH_NOTES_VERSION = "2026-11-23";
+export const PATCH_NOTES_RELEASE_TS = Date.parse("2026-11-23T00:00:00+01:00");
 export const FACEBOOK_INVITE_VERSION = "facebook-group-v1";
 
 const LOBBY_POPUP_EXCLUDED_VIEWS = new Set([

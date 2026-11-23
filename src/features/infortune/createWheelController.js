@@ -6,9 +6,10 @@ import { CLASSIC_PAWL } from "./wheelPawlModels.js";
 import { createWheelLaunchGame } from "./wheelLaunchGame.js";
 import { createGesturePower } from "./wheelGesturePower.js";
 import { createWheelDragMotion } from "./wheelDragMotion.js";
+import { createRecordedSpinLeadIn } from './recordedSpinLeadIn.js';
 
 export function createWheelController({
-  render, onChange, onResult, onLaunch, onSpinProgress, audio, launchGame = null, inputLocked = false, catchUpElapsed = false,
+  render, onChange, onResult, onLaunch, onSpinProgress, onSpinRequest, audio, launchGame = null, inputLocked = false, catchUpElapsed = false,
   pegRadius = WHEEL_GEOMETRY.pegRadius,
   pawlModel: initialPawlModel = CLASSIC_PAWL,
   readSectors = () => undefined,
@@ -24,10 +25,10 @@ export function createWheelController({
   let state = createWheelState(initialAngle, 0, 1, pegRadius, pawlModel), physics = DEFAULT_PHYSICS;
   let phase = "ready", frame = null, previousTime = null, accumulator = 0;
   let disposed = false, paused = false, samples = [], dragAngle = 0, gestureStart = null;
-  let dragMotion = null, dragTarget = 0;
+  let dragMotion = null, dragTarget = 0, recordedLeadIn = null;
   let chargeStart = 0, launchAngle = 0, launchSpeed = 0, spinTime = 0, spinId = 0;
   const aiming = launchGame ? createWheelLaunchGame(launchGame) : null;
-  const gesturePower = aiming ? createGesturePower() : null;
+  const gesturePower = aiming || onSpinRequest ? createGesturePower() : null;
   const inputVelocity = time => {
     const velocity = gesturePower ? gesturePower.velocity(time) : gestureVelocity(samples, time);
     return aiming ? aiming.gestureVelocity(time, velocity) : velocity;
@@ -62,6 +63,18 @@ export function createWheelController({
   function update(time) {
     frame = null;
     if (disposed || paused) return;
+    if (recordedLeadIn) {
+      const lead = recordedLeadIn.sample(time);
+      const clicks = dragWheelTo(state, lead.angle);
+      if (clicks) audio?.tick(state.velocity);
+      if (lead.done) {
+        const spin = recordedLeadIn.spin;
+        recordedLeadIn = null;
+        state = createWheelState(spin.angle, 0, 1, pegRadius, pawlModel);
+        launch(spin.velocity, null, true);
+      } else { draw(time); schedule(); }
+      return;
+    }
     // A suspended live presentation must advance the same fixed-step physics,
     // not stretch a spin by the time spent in another tab. Bound catch-up work.
     const delta = previousTime === null ? 0 : Math.max(0, Math.min(catchUpElapsed ? 60 : 0.1, (time - previousTime) / 1000));
@@ -90,9 +103,15 @@ export function createWheelController({
     draw();
     schedule();
   }
-  function launch(velocity, quality = null) {
+  function launch(velocity, quality = null, recorded = false) {
     dragMotion = null;
     stopFrame();
+    if (onSpinRequest && !recorded && Number.isFinite(velocity) && Math.abs(velocity) >= MIN_LAUNCH_SPEED) {
+      samples = []; lastLaunchQuality = null;
+      setPhase('awaiting'); draw();
+      onSpinRequest({ velocity: Math.sign(velocity) * Math.min(Math.abs(velocity), MAX_LAUNCH_SPEED) });
+      return true;
+    }
     if (!launchWheel(state, velocity)) {
       // The minimum impulse still gates a scored spin. A hand-released, loaded
       // blade may nevertheless relax the wheel through its own elastic energy.
@@ -103,6 +122,7 @@ export function createWheelController({
       else aiming?.cancel();
       lastLaunchQuality = quality;
       setPhase("ready", quality?.detail || (quality?.skillMode === "sling" ? "Puissance insuffisante : étirez davantage le lien avant de lâcher."
+        : onSpinRequest ? "Fais glisser la roue un peu plus vivement, puis relâche."
         : "Puissance insuffisante : accélérez le glissement jusqu’au repère minimum, puis lâchez."));
       draw();
       schedule();
@@ -134,6 +154,21 @@ export function createWheelController({
   }
   return {
     initialize() { setPhase("ready"); draw(); },
+    playRecordedSpin({ angle, velocity } = {}) {
+      if (disposed || paused || !['ready', 'awaiting'].includes(phase) || !Number.isFinite(angle)
+        || !Number.isFinite(velocity) || Math.abs(velocity) < MIN_LAUNCH_SPEED || Math.abs(velocity) > MAX_LAUNCH_SPEED) return false;
+      stopFrame(); physics = DEFAULT_PHYSICS;
+      if (phase === 'awaiting') {
+        recordedLeadIn = createRecordedSpinLeadIn(state.angle, { angle, velocity }, now());
+        state.velocity = velocity;
+        setPhase('launching'); draw(); schedule();
+        return true;
+      }
+      state = createWheelState(angle, 0, 1, pegRadius, pawlModel);
+      samples = []; lastLaunchQuality = null;
+      audio?.unlock();
+      return launch(velocity, null, true);
+    },
     beginDrag(angle, time = now(), gesturePoint) {
       if (!allowed()) return false;
       audio?.unlock();
@@ -145,7 +180,7 @@ export function createWheelController({
       gesturePower?.reset(time);
       aiming?.beginDrag(gesturePoint, time);
       dragTarget = state.angle;
-      dragMotion = aiming?.view(time).gestureMode === "power" ? createWheelDragMotion(state.angle, time) : null;
+      dragMotion = aiming?.view(time).gestureMode === "power" || onSpinRequest ? createWheelDragMotion(state.angle, time) : null;
       lastLaunchQuality = null;
       setPhase("dragging");
       schedule();
@@ -188,7 +223,7 @@ export function createWheelController({
       return launch(action.velocity, action.quality);
     },
     autoLaunch() {
-      if (disposed || paused || inputLocked || ["spinning", "finished"].includes(phase)) return false;
+      if (disposed || paused || inputLocked || !["ready", "dragging", "charging", "aiming"].includes(phase)) return false;
       cancelGesture();
       // Expiry cannot award a precision bonus or inherit a held gesture.
       return launch((MIN_LAUNCH_SPEED + MAX_LAUNCH_SPEED) / 2);

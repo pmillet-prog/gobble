@@ -400,7 +400,7 @@ useEffect(() => {
       if (awardKind === "live_gobble") {
         const gobbles = Number(payload.gobbles) || amount / GOBBLARS_PER_GOBBLE;
         const label = gobbles >= 2 ? 'Double gobble !' : 'Gobble !';
-        if (INFORTUNE_CLIENT_ENABLED) {
+        if (INFORTUNE_CLIENT_ENABLED && payload.wheelEnabled === true) {
           showToastRef.current?.(label, 2200);
           return; // The two currency gains are presented together in the results.
         }

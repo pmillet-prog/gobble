@@ -8,7 +8,7 @@ import { createGobbleRewardPresentation, emptyGobblePresentation } from './creat
 // offline time without persisting an account's balance in browser storage.
 export function createGameBalancesFeature({ getKernel, ports, scope }, { timers = globalThis, now = Date.now,
   documentTarget = globalThis.document, enabled = INFORTUNE_CLIENT_ENABLED } = {}) {
-  const store = createFeatureStore({ bank: null, tournamentId: null, ...emptyGobblePresentation() });
+  const store = createFeatureStore({ bank: null, bankEnabled: false, tournamentId: null, ...emptyGobblePresentation() });
   const rewards = createGobbleRewardPresentation({ getKernel, store, timers, now, documentTarget, enabled });
   let roomId = null, accountId = null, generation = 0, pending = false, dirty = false, timeout = null, queued = null;
   let requestId = 0;
@@ -28,7 +28,7 @@ export function createGameBalancesFeature({ getKernel, ports, scope }, { timers 
       if (token !== generation || id !== requestId || !pending) return;
       pending = false; timers.clearTimeout(timeout); timeout = null;
       if (reply?.ok && String(reply.roomId) === String(roomId) && Number.isFinite(reply.bank))
-        store.patch({ bank: reply.bank, tournamentId: reply.tournamentId });
+        store.patch({ bank: reply.bank, bankEnabled: reply.enabled === true, tournamentId: reply.tournamentId });
       if (dirty) changed();
     });
   }
@@ -43,7 +43,7 @@ export function createGameBalancesFeature({ getKernel, ports, scope }, { timers 
     const nextAccount = state.session.authState?.user?.id ?? state.session.nickname;
     if (String(nextRoom) !== String(roomId) || nextAccount !== accountId) {
       cancel(); rewards.reset(); roomId = nextRoom; accountId = nextAccount;
-      store.patch({ bank: null, tournamentId: null }); refresh();
+      store.patch({ bank: null, bankEnabled: false, tournamentId: null }); refresh();
     }
     rewards.observe();
   }

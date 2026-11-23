@@ -8,7 +8,7 @@ import { PEG_RADIUS, PEG_BASE, PEG_HEIGHT } from "./wheelDimensions.js";
 import { createWheelRimGeometries } from "./wheelRimGeometry.js";
 import { createWheelHub } from "./wheelHub.js";
 
-export function createWheelMeshes() {
+export function createWheelMeshes(sectors = WHEEL_SECTORS, hubTitle) {
   const root = new THREE.Group(), rotor = new THREE.Group();
   root.name = "wheel"; rotor.name = "rotating-wheel"; root.add(rotor);
   const chrome = new THREE.MeshStandardMaterial({ color: "#9ea7b1", metalness: 1, roughness: 0.24 });
@@ -25,9 +25,9 @@ export function createWheelMeshes() {
   const shape = createTileShape(), lettering = new Map(), tiles = [];
   const fixings = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.4, 1.4, 5.2, 10), chrome, WHEEL_SECTORS.length * 2);
   const washers = new THREE.InstancedMesh(new THREE.TorusGeometry(3.1, 0.4, 6, 16), chrome, WHEEL_SECTORS.length * 2);
-  WHEEL_SECTORS.forEach((sector, index) => {
+  sectors.forEach((sector, index) => {
     const angle = (index + 0.5) * SECTOR_ANGLE;
-    const golden = sector.kind === "bonus" || sector.amount === 1000;
+    const golden = sector.golden || sector.kind === "bonus" || sector.amount === 1000;
     const extrusion = tileExtrusion(index, golden);
     const tile = new THREE.Group(); tile.rotation.y = -angle; rotor.add(tile);
     const paint = golden ? gold : new THREE.MeshPhysicalMaterial({
@@ -88,7 +88,7 @@ export function createWheelMeshes() {
   }
   rotor.add(pegs, caps, sockets);
 
-  root.add(createWheelHub());
+  root.add(createWheelHub(hubTitle));
   const pawl = createPawlMesh(chrome, brass); root.add(pawl.group);
   root.traverse(object => {
     if (object.isMesh && !object.material.transparent) { object.castShadow = true; object.receiveShadow = true; }

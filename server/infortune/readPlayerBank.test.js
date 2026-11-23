@@ -10,7 +10,7 @@ test("bank requests use the socket identity and never expose another candidate",
   registerInfortuneHandlers({ id: "socket", roomId: "room", on(event, fn) { handlers[event] = fn; } }, { getRoom: () => room });
   let reply;
   handlers["infortune:bank"]({ roomId: "room", userId: 2 }, value => { reply = value; });
-  assert.deepEqual(reply, { ok: true, roomId: "room", tournamentId: "t1", bank: 500 });
+  assert.deepEqual(reply, { ok: true, roomId: "room", tournamentId: "t1", enabled: true, bank: 500 });
   handlers["infortune:bank"]({ roomId: "other" }, value => { reply = value; });
   assert.equal(reply.ok, false);
   player.connected = false;

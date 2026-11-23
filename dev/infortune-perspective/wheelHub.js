@@ -28,7 +28,7 @@ function revolved(profile) {
   return new LatheGeometry(profile.map(([radius, height]) => new Vector2(radius, height)), 96);
 }
 
-export function createWheelHub() {
+export function createWheelHub(hubTitle = ["ROUE DE", "L'INFORTUNE"]) {
   const root = new Group(); root.name = "wheel-hub";
   const brass = new MeshStandardMaterial({ color: "#b88b48", metalness: 1, roughness: 0.3 });
   const gold = new MeshStandardMaterial({ color: "#edc471", metalness: 1, roughness: 0.26 });
@@ -53,7 +53,7 @@ export function createWheelHub() {
   ]), brass, "hub-brass-bezel");
   add(revolved([[69, 15.4], [68, FACE_HEIGHT], [0, FACE_HEIGHT]]), enamel, "hub-navy-enamel");
 
-  const title = [lettering("ROUE DE", 86, 13, 25), lettering("L'INFORTUNE", 116, 13, 3)];
+  const title = [lettering(hubTitle[0], 86, 13, 25), lettering(hubTitle[1], 116, 13, 3)];
   const fillet = new TorusGeometry(65.5, 0.28, 8, 96);
   fillet.rotateX(-Math.PI / 2); fillet.translate(0, FACE_HEIGHT + 0.28, 0);
   const divider = new BoxGeometry(34, 0.3, 0.5); divider.translate(0, FACE_HEIGHT + 0.15, -13);

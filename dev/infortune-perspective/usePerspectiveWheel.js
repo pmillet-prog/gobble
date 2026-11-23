@@ -21,7 +21,7 @@ import { canUseWheelRenderWorker, disableWheelRenderWorker } from './wheelWorker
 
 // This preview owns its own input and lifecycle. The original workshop and its
 // input mapping remain untouched; the physical model is shared, not the view.
-export function usePerspectiveWheel(size, reflections, { muted: initiallyMuted = false, onLaunch: onLaunchCallback, onResult, contestants, exchangeEnabled = false, banks, selfBank, onChoose, selectedContestant = null, inputDisabled = false, gestureMode = "power", diagnostic = null, preparing = false } = {}) {
+export function usePerspectiveWheel(size, reflections, { muted: initiallyMuted = false, onLaunch: onLaunchCallback, onSpinRequest, onResult, contestants, exchangeEnabled = false, sectors, hubTitle, recorded = false, banks, selfBank, onChoose, selectedContestant = null, inputDisabled = false, gestureMode = "power", diagnostic = null, preparing = false } = {}) {
   const gestureOnly = isOrientationMobileDevice() || Boolean(globalThis.matchMedia?.("(pointer: coarse)").matches);
   const scene = React.useRef(null), canvas = React.useRef(null), gauges = React.useRef({});
   const canvasHost = React.useRef(null);
@@ -52,7 +52,7 @@ export function usePerspectiveWheel(size, reflections, { muted: initiallyMuted =
   const [mainThreadRendering, setMainThreadRendering] = React.useState(() => !canUseWheelRenderWorker());
   const [stageStatus, setStageStatus] = React.useState({ phase: "loading", message: "Installation du plateau…" });
   const latest = React.useRef(null); latest.current = { reflections, actorShade, mode, profile: performance.report.profile, contestants,
-    exchangeEnabled, sectors: infortuneSectors(exchangeEnabled), onLaunchCallback, onResult, banks, onChoose, selectedContestant, inputDisabled, gestureMode, diagnostic, preparing };
+    exchangeEnabled, sectors: sectors || infortuneSectors(exchangeEnabled), customSectors: sectors, hubTitle, recorded, onLaunchCallback, onSpinRequest, onResult, banks, onChoose, selectedContestant, inputDisabled, gestureMode, diagnostic, preparing };
   const syncInputLock = React.useCallback(() => {
     const locked = inputLock.current || !graphicsReady.current || latest.current.inputDisabled || latest.current.exchangeEnabled && exchangeProgress.current < 1;
     controller.current?.setInputLocked(locked); setInputLockedState(locked);
@@ -78,7 +78,8 @@ export function usePerspectiveWheel(size, reflections, { muted: initiallyMuted =
         if (!["dragging", "aiming"].includes(view.phase)) performance.monitor.applyPending();
       },
       pegRadius: PEG_RADIUS, pawlModel: PAWL_MODELS[pawlMode],
-      launchGame: { rewards: { good: 50, perfect: 100 }, gestureMode: latest.current.gestureMode },
+      launchGame: latest.current.recorded ? null : { rewards: { good: 50, perfect: 100 }, gestureMode: latest.current.gestureMode },
+      onSpinRequest: latest.current.onSpinRequest ? value => latest.current.onSpinRequest(value) : undefined,
       inputLocked: inputLock.current || !graphicsReady.current,
       readSectors: () => latest.current.sectors,
       onResult: value => latest.current.onResult?.(value),
@@ -161,6 +162,8 @@ export function usePerspectiveWheel(size, reflections, { muted: initiallyMuted =
             profile: latest.current.profile,
             contestants: latest.current.contestants,
             exchangeEnabled: latest.current.exchangeEnabled,
+            sectors: latest.current.customSectors,
+            hubTitle: latest.current.hubTitle,
             retain: !latest.current.diagnostic,
             signal: renderAbort.signal,
             canBlockGpu: () => !latest.current.preparing,
@@ -177,7 +180,7 @@ export function usePerspectiveWheel(size, reflections, { muted: initiallyMuted =
           canvas.current.style.cssText = "display:block;width:100%;height:100%";
           canvas.current.setAttribute("aria-hidden", "true");
           canvasHost.current.appendChild(canvas.current);
-          renderer = module.createFlatWheelScene(canvas.current, projection, status, latest.current.exchangeEnabled, { onFrame: options.onFrame });
+          renderer = module.createFlatWheelScene(canvas.current, projection, status, latest.current.exchangeEnabled, { onFrame: options.onFrame, sectors: options.sectors, hubTitle: options.hubTitle });
         } else {
           renderer = await module.acquireWheelScene(canvasHost.current, projection, fail, status, options, () => disposed);
           if (disposed) { renderer?.dispose(); return; }
@@ -206,7 +209,7 @@ export function usePerspectiveWheel(size, reflections, { muted: initiallyMuted =
       canvas.current?.remove(); canvas.current = null;
       if (graphics.current === renderer) graphics.current = null;
     };
-  }), [mode, contestants, exchangeEnabled, mainThreadRendering]);
+  }), [mode, contestants, exchangeEnabled, sectors, hubTitle, mainThreadRendering]);
   React.useEffect(() => { graphics.current?.setBanks?.(banks); }, [banks]);
   React.useEffect(() => { graphics.current?.setSelectedContestant?.(selectedContestant); }, [selectedContestant]);
   React.useEffect(() => { if (!flat) graphics.current?.setQuality(performance.report.profile); }, [performance.report.profile]);
@@ -287,6 +290,7 @@ export function usePerspectiveWheel(size, reflections, { muted: initiallyMuted =
   return { scene, canvas, canvasHost, gauges, skillOverlay, view, muted, renderError, stageStatus, pawlMode, launchBank, actorShade, setActorShade, setCamera, spinProgress, inputLocked, setInputLocked, audioEvents, performance, flat, gestureOnly,
     resultExit, flatPresentation, cameraSequence, getContestantPresentation, flatStage: { contestants, banks, selfBank, onChoose, selectedContestant, size },
     clickLaunch: time => controller.current?.clickLaunch(time),
+    playRecordedSpin: value => controller.current?.playRecordedSpin(value),
     autoLaunch() { pointers.current = { wheel: null }; return controller.current?.autoLaunch(); },
     cancelLaunch: () => controller.current?.cancelGesture(),
     setLaunchOptions: value => controller.current?.setLaunchOptions(value),

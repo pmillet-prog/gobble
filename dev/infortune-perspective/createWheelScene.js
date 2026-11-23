@@ -43,8 +43,8 @@ export function createWheelScene(canvas, initialProjection, onContextError, onSt
   // Compilation support controls how we wait for shaders, never scene quality.
   const lighting = createStageLighting(); scene.add(lighting.root);
   const audience = createAudienceEnvironment(); scene.add(audience.root);
-  const model = createWheelMeshes(); scene.add(model.root);
-  const sectors = infortuneSectors(performanceOptions.exchangeEnabled);
+  const model = createWheelMeshes(performanceOptions.sectors, performanceOptions.hubTitle); scene.add(model.root);
+  const sectors = performanceOptions.sectors || infortuneSectors(performanceOptions.exchangeEnabled);
   const exchange = performanceOptions.exchangeEnabled ? createExchangeTiles(model.rotor, { underlays: model.tiles }) : null;
   const contestants = placeStageContestants(performanceOptions.contestants);
   const picker = new THREE.Raycaster();

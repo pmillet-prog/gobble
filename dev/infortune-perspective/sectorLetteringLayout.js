@@ -9,7 +9,7 @@ export function sectorLetteringLayout(sector, measure) {
       const item = glyph(character, 38);
       return { ...item, x: 36, y: 34 + index * 29 - (item.ascent - item.descent) / 2 };
     });
-    const euro = glyph("€", 18, "Georgia", 600);
+    const euro = glyph(sector.unit || "€", 18, "Georgia", 600);
     return [...digits, { ...euro, x: 36, y: 152 - (euro.ascent - euro.descent) / 2 }];
   }
   const bankrupt = sector.kind === "bankrupt", bonus = sector.kind === "bonus";

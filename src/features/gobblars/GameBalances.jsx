@@ -41,6 +41,7 @@ function BalancesRuntime({ finaleWalletHold = null }) {
   const wheel = useFeatureRuntime('infortune');
   const wallet = useFeatureSelector(preferences, state => state.gobblarsBalance);
   const bank = useFeatureSelector(balances, state => state.bank);
+  const bankEnabled = useFeatureSelector(balances, state => state.bankEnabled);
   const withheld = useFeatureSelector(balances, state => state.walletWithheld);
   const reward = useFeatureSelector(balances, state => state.gobbleReward);
   const bankHold = useFeatureSelector(balances, state => state.bankHold);
@@ -56,7 +57,7 @@ function BalancesRuntime({ finaleWalletHold = null }) {
   else if (Number.isFinite(launchBank)) shown.current = { ...shown.current, bank: launchBank };
   return createPortal(<div className="currency-layer">
     <CurrencyCounter kind="wallet" amount={shown.current.wallet} position={lastPositions.current.wallet} hidden={!positions.wallet} />
-    <CurrencyCounter kind="bank" amount={shown.current.bank} position={lastPositions.current.bank} hidden={!positions.bank} />
+    <CurrencyCounter kind="bank" amount={shown.current.bank} position={lastPositions.current.bank} hidden={!positions.bank || !bankEnabled && !Number.isFinite(positions.bank.bank)} />
     <GobbleRewardAnimation reward={reward} positions={lastPositions.current} />
   </div>, document.body);
 }

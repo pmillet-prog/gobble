@@ -3,13 +3,11 @@ import assert from 'node:assert/strict';
 import { createWheelVoteRepository } from './wheelVoteRepository.js';
 import { registerWheelVoteRoutes } from './registerWheelVoteRoutes.js';
 import { normalizeWheelVote, countWheelVotes } from '../../shared/wheelVote.js';
+import { createWheelVoteController } from '../../src/features/wheelVote/createWheelVoteController.js';
 
-function harness(repository) {
+function harness() {
   const routes = new Map();
-  registerWheelVoteRoutes({ get: (path, handler) => routes.set(`GET ${path}`, handler), post: (path, handler) => routes.set(`POST ${path}`, handler) }, {
-    repository, readAccount: async request => request.account, isAllowed: account => account.id === 1,
-    readRoundCount: async userId => userId === 3 ? 99 : 100,
-  });
+  registerWheelVoteRoutes({ get: (path, handler) => routes.set(`GET ${path}`, handler), post: (path, handler) => routes.set(`POST ${path}`, handler) });
   return async (method, { id = 2, body, admin = false, headers = {} } = {}) => {
     const result = { status: 200, headers: {} };
     const response = { status(code) { result.status = code; return this; }, json(value) { result.body = value; }, setHeader(key, value) { result.headers[key] = value; } };
@@ -20,62 +18,73 @@ function harness(repository) {
   };
 }
 
-test('only authenticated accounts with at least 100 rounds can vote; results require dev authorization', async () => {
-  const repository = createWheelVoteRepository({ filename: ':memory:' });
-  try {
-    const request = harness(repository), body = { status: 'voted', choices: [1, 3] };
-    assert.equal((await request('GET', { id: null })).status, 401);
-    assert.equal((await request('POST', { id: null, body })).status, 401);
-    assert.equal((await request('GET', { id: 3 })).body.eligible, false);
-    assert.equal((await request('POST', { id: 3, body })).status, 403);
-    assert.equal((await request('GET')).body.eligible, true);
-    assert.equal((await request('POST', { body: { ...body, userId: 1, nick: 'forged' } })).status, 200);
-    assert.equal((await repository.read(2)).nick, 'Joueur 2');
-    assert.equal(await repository.read(1), null);
-    assert.equal((await request('GET', { admin: true })).status, 403);
-    assert.equal((await request('GET', { id: 1, admin: true })).status, 200);
-    assert.equal((await request('POST', { body, headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
-    assert.equal((await request('POST', { body, headers: { 'content-type': 'text/plain' } })).status, 415);
-  } finally { await repository.close(); }
+test('the retired poll is closed for everyone and no longer exposes results', async () => {
+  const request = harness();
+  for (const id of [null, 1, 2, 3]) {
+    for (const method of ['GET', 'POST']) {
+      const response = await request(method, { id, body: { status: 'voted', choices: [1, 3] } });
+      assert.equal(response.status, 200);
+      assert.equal(response.body.closed, true);
+      assert.equal(response.body.eligible, false);
+      assert.equal(response.body.vote, null);
+      assert.equal(response.headers['Cache-Control'], 'no-store');
+    }
+    const results = await request('GET', { id, admin: true });
+    assert.equal(results.status, 410);
+    assert.equal(results.body.error, 'vote_closed');
+    assert.equal(results.body.entries, undefined);
+    assert.equal(results.body.totals, undefined);
+  }
 });
 
-test('multiple choices, skipping, suggestions and replacements keep exactly one response per account', async () => {
+test('archived responses remain readable and closed requests cannot replace or erase them', async () => {
   let time = 100;
   const repository = createWheelVoteRepository({ filename: ':memory:', now: () => time });
   try {
-    const request = harness(repository), vote = { status: 'voted', choices: [8, 2, 2], suggestion: '  Une roue le dimanche.  ' };
-    await request('POST', { body: vote });
-    await request('POST', { body: vote });
-    await request('POST', { id: 1, body: { status: 'skipped', choices: [] } });
-    let result = (await request('GET', { id: 1, admin: true })).body;
-    assert.equal(result.entries.length, 2);
-    assert.deepEqual(result.totals.map(option => option.count), [0, 1, 0, 0, 0, 0, 0, 1]);
-    assert.equal(result.entries[1].suggestion, 'Une roue le dimanche.');
-    assert.deepEqual(countWheelVotes([result.entries[1]]).map(option => option.count), [0, 1, 0, 0, 0, 0, 0, 1]);
+    const request = harness(), vote = { status: 'voted', choices: [8, 2, 2], suggestion: '  Une roue le dimanche.  ' };
+    await repository.save({ id: 2, usernameDisplay: 'Joueur 2' }, vote);
+    await repository.save({ id: 1, usernameDisplay: 'Joueur 1' }, { status: 'skipped', choices: [] });
+    const entries = await repository.list();
+    assert.equal(entries.length, 2);
+    assert.deepEqual(countWheelVotes(entries).map(option => option.count), [0, 1, 0, 0, 0, 0, 0, 1]);
+    assert.equal(entries[1].suggestion, 'Une roue le dimanche.');
     time = 200;
     await request('POST', { body: { status: 'voted', choices: [4] } });
-    const updated = (await request('GET')).body.vote;
-    assert.deepEqual(updated.choices, [4]); assert.equal(updated.suggestion, '');
-    assert.equal(updated.createdAt, 100); assert.equal(updated.updatedAt, 200);
     await request('POST', { body: { status: 'skipped', choices: [] } });
-    result = (await request('GET', { id: 1, admin: true })).body;
-    assert.equal(result.entries.length, 2);
-    assert.ok(result.totals.every(option => option.count === 0));
-    assert.equal((await request('GET')).body.vote.status, 'skipped');
+    await request('GET'); await request('GET', { id: 1, admin: true });
+    assert.deepEqual(await repository.list(), entries);
   } finally { await repository.close(); }
 });
 
 test('invalid ballots and empty or oversized suggestions cannot be saved', async () => {
   const repository = createWheelVoteRepository({ filename: ':memory:' });
   try {
-    const request = harness(repository);
     for (const value of [null, {}, { status: 'voted', choices: [] }, { status: 'voted', choices: [9] },
       { status: 'voted', choices: ['1'] }, { status: 'skipped', choices: [1] },
       { status: 'voted', choices: [8] }, { status: 'voted', choices: [8], suggestion: '  ' },
       { status: 'voted', choices: [8], suggestion: 'x'.repeat(2001) }]) {
       assert.throws(() => normalizeWheelVote(value));
-      assert.equal((await request('POST', { body: value })).status, 400);
+      await assert.rejects(repository.save({ id: 1 }, value));
     }
     assert.equal((await repository.list()).length, 0);
   } finally { await repository.close(); }
+});
+
+test('old clients neither reopen the retired poll nor get stuck submitting an already-open ballot', async () => {
+  const request = harness();
+  let closed = false;
+  const controller = createWheelVoteController({ api: async (_url, { vote } = {}) => closed
+    ? (await request(vote ? 'POST' : 'GET', { body: vote })).body : { eligible: true, vote: null } });
+  try {
+    controller.setAccount(1); await new Promise(resolve => setImmediate(resolve));
+    assert.equal(controller.store.getState().open, true);
+    closed = true;
+    await controller.submit({ status: 'voted', choices: [1] });
+    assert.equal(controller.store.getState().open, false);
+    assert.equal(controller.store.getState().error, '');
+    controller.setAccount(2); await new Promise(resolve => setImmediate(resolve));
+    assert.equal(controller.store.getState().eligible, false);
+    assert.equal(controller.store.getState().open, false);
+    controller.edit(); assert.equal(controller.store.getState().open, false);
+  } finally { controller.dispose(); }
 });
