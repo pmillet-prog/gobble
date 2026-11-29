@@ -1728,7 +1728,7 @@ app.get("/api/players", async (req, res) => {
     tournamentTotalRounds: room.tournament?.totalRounds ?? TOURNAMENT_TOTAL_ROUNDS,
     breakKind: breakState?.breakKind ?? null,
     breakEndsAt: breakState?.nextStartAt ?? null,
-    breakDurationMs: room.config?.breakMs ?? DEFAULT_BREAK_DURATION_MS,
+    breakDurationMs: currentRound?.training ? TRAINING_BREAK_MS : getTournamentBreakMs(room, currentRound?.special),
     isRoundRunning: isRoundActive(currentRound),
     nextTournamentEtaMs: getNextMiniTournamentEtaMs(room, now),
     tournamentLobby: buildTournamentLobbyPayload(room),
@@ -1954,7 +1954,9 @@ const TOURNAMENT_SPECIAL_ROUNDS = [2, 4];
 const TOURNAMENT_MASSIVE_BOGGLE_ROUND = 3;
 const TOURNAMENT_RESULTS_BREAK_MS = 20 * 1000;
 const TOURNAMENT_FINAL_BREAK_MS = 17.5 * 1000;
-const TOURNAMENT_END_TOTAL_BREAK_MS = TOURNAMENT_RESULTS_BREAK_MS + TOURNAMENT_FINAL_BREAK_MS;
+const NO_WHEEL_BREAK_MS = 30_000;
+const NO_WHEEL_TARGET_BREAK_MS = 20_000;
+const NO_WHEEL_PODIUM_MS = 15_000;
 const INTER_TOURNAMENT_COUNTDOWN_MS = 5 * 1000;
 const MINI_TOURNAMENT_INTRO_MS = 5 * 1000;
 const TRAINING_BREAK_MS = 15 * 1000;
@@ -3929,14 +3931,15 @@ function getEstimatedRoundDurationMs(room, plan) {
     + (type === OCID_TYPE ? OCID_VOTE_DURATION_MS : 0);
 }
 
-function getEstimatedPostRoundBreakMs(room, plan, { finalRound = false } = {}) {
-  if (finalRound) return TOURNAMENT_END_TOTAL_BREAK_MS;
+function getTournamentBreakMs(room, plan, { finalRound = false } = {}) {
+  const withWheel = room.tournament?.wheelEnabled === true;
+  if (finalRound) return TOURNAMENT_RESULTS_BREAK_MS + (withWheel ? TOURNAMENT_FINAL_BREAK_MS : NO_WHEEL_PODIUM_MS);
   const configuredBreakMs = room?.config?.breakMs || DEFAULT_BREAK_DURATION_MS;
   const type = String(plan?.type || "normal");
   if (type === "target_long" || type === "target_score") {
-    return Math.min(configuredBreakMs, TARGET_BREAK_DURATION_MS);
+    return Math.min(configuredBreakMs, withWheel ? TARGET_BREAK_DURATION_MS : NO_WHEEL_TARGET_BREAK_MS);
   }
-  return configuredBreakMs;
+  return withWheel ? configuredBreakMs : Math.min(configuredBreakMs, NO_WHEEL_BREAK_MS);
 }
 
 function getCurrentRoundRemainingMs(round, now = Date.now()) {
@@ -3983,7 +3986,7 @@ function getNextMiniTournamentEtaMs(room, now = Date.now()) {
     for (let roundNumber = nextRound; roundNumber <= totalRounds; roundNumber += 1) {
       const plan = getTournamentRoundPlan(room, roundNumber);
       etaMs += getEstimatedRoundDurationMs(room, plan);
-      etaMs += getEstimatedPostRoundBreakMs(room, plan, {
+      etaMs += getTournamentBreakMs(room, plan, {
         finalRound: roundNumber === totalRounds,
       });
     }
@@ -3998,7 +4001,7 @@ function getNextMiniTournamentEtaMs(room, now = Date.now()) {
   const totalRounds = room.tournament?.totalRounds || TOURNAMENT_TOTAL_ROUNDS;
   const currentTournamentRound = Math.max(1, Number(currentRound?.tournamentRound) || 1);
   const currentPlan = currentRound?.special || getTournamentRoundPlan(room, currentTournamentRound);
-  etaMs += getEstimatedPostRoundBreakMs(room, currentPlan, {
+  etaMs += getTournamentBreakMs(room, currentPlan, {
     finalRound: currentTournamentRound === totalRounds,
   });
   for (
@@ -4008,7 +4011,7 @@ function getNextMiniTournamentEtaMs(room, now = Date.now()) {
   ) {
     const plan = getTournamentRoundPlan(room, roundNumber);
     etaMs += getEstimatedRoundDurationMs(room, plan);
-    etaMs += getEstimatedPostRoundBreakMs(room, plan, {
+    etaMs += getTournamentBreakMs(room, plan, {
       finalRound: roundNumber === totalRounds,
     });
   }
@@ -11634,15 +11637,11 @@ async function endRoundForRoom(room) {
     creditInfortuneGobbles(t.infortune, room.currentRound.id,
       [...room.players.values()].filter(player => !isBotToken(player.token)).concat(totalRanking), roundGobbles);
   }
-  let breakMs = room.config.breakMs;
+  let breakMs = getTournamentBreakMs(room, { type: specialType });
   let breakKind = "between_rounds";
   let tournamentSummary = null;
   let tournamentSummaryAt = null;
   let openTournamentFinale = null;
-
-  if (isTargetRound) {
-    breakMs = Math.min(breakMs, TARGET_BREAK_DURATION_MS);
-  }
 
   if (isTrainingRound) {
     breakMs = TRAINING_BREAK_MS;
@@ -11650,7 +11649,7 @@ async function endRoundForRoom(room) {
   }
 
   if (!isTrainingRound && t && tournamentRound === (t.totalRounds || TOURNAMENT_TOTAL_ROUNDS)) {
-    breakMs = TOURNAMENT_END_TOTAL_BREAK_MS;
+    breakMs = getTournamentBreakMs(room, null, { finalRound: true });
     breakKind = "tournament_end";
     tournamentSummaryAt = Date.now() + TOURNAMENT_RESULTS_BREAK_MS;
     const puzzle = t.wheelEnabled === true

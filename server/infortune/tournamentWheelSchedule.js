@@ -4,10 +4,10 @@ const paris = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris',
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
 export function tournamentWheelSlot(now) {
   const parts = Object.fromEntries(paris.formatToParts(new Date(now)).map(part => [part.type, part.value]));
-  return Number(parts.hour) % 2 === 0 ? `${parts.year}-${parts.month}-${parts.day}T${parts.hour}` : null;
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}`;
 }
 
-// One reservation per room and even Paris hour, retained across server restarts.
+// One reservation per room and Paris hour, retained across server restarts.
 // The choice is frozen at the introduction, before announcing the tournament.
 export function createTournamentWheelSchedule({ filename, startedAt = Date.now(), read = () => {
   try { return JSON.parse(fs.readFileSync(filename, 'utf8')); }
@@ -16,7 +16,7 @@ export function createTournamentWheelSchedule({ filename, startedAt = Date.now()
   fs.writeFileSync(`${filename}.tmp`, JSON.stringify(state));
   fs.renameSync(`${filename}.tmp`, filename);
 } }) {
-  // Starting midway through an even hour must not catch up its unused slot.
+  // Starting midway through an hour must not catch up its unused slot.
   // Capture this at server startup, not when the first tournament is selected.
   const startupSlot = tournamentWheelSlot(startedAt);
   let state;

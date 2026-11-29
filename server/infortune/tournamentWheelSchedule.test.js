@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createTournamentWheelSchedule, tournamentWheelSlot } from './tournamentWheelSchedule.js';
 import { infortuneRoundPolicy } from '../../shared/infortuneIntermission.js';
 
-test('only the first tournament of each even Paris hour has all four wheels', () => {
+test('only the first tournament of each Paris hour has all four wheels', () => {
   let saved = {}, writes = 0;
   const options = { startedAt: Date.parse('2026-11-21T00:00:00Z'),
     read: () => saved, write: value => { saved = value; writes++; } };
@@ -22,14 +22,15 @@ test('only the first tournament of each even Paris hour has all four wheels', ()
   assert.equal(infortuneRoundPolicy({ enabled: room.tournament.wheelEnabled, round: 1, totalRounds: 5 }), null);
   schedule = createTournamentWheelSchedule({ ...options, startedAt: Date.parse('2026-11-21T01:30:00Z') });
   assert.equal(choose('after-restart', '2026-11-21T01:40:00Z'), false);
-  assert.equal(choose('odd-again', '2026-11-21T02:10:00Z'), false);
+  assert.equal(choose('odd-hour-first', '2026-11-21T02:10:00Z'), true);
+  assert.equal(choose('odd-hour-second', '2026-11-21T02:40:00Z'), false);
   assert.equal(choose('disabled', '2026-11-21T03:05:00Z', false), false);
   assert.equal(choose('next-slot', '2026-11-21T03:20:00Z'), true);
   assert.equal(schedule.select({ id: 'other-room', tournament: { id: 'other' } }, { enabled: true, now: Date.parse('2026-11-21T03:20:00Z') }), true);
   assert.equal(choose('midnight', '2026-11-21T23:00:00Z'), true);
 });
 
-test('startup during an even hour skips its unused slot in every room until the next even hour', () => {
+test('startup skips its unused slot in every room until the next hour', () => {
   for (const saved of [{}, { main: { slot: '2026-11-21T20', tournamentId: 'previous' } }]) {
     const writes = [];
     const schedule = createTournamentWheelSchedule({ startedAt: Date.parse('2026-11-21T21:17:00Z'),
@@ -39,8 +40,8 @@ test('startup during an even hour skips its unused slot in every room until the 
     assert.equal(choose('main', 'startup', '2026-11-21T21:18:00Z'), false);
     assert.equal(choose('main', 'later', '2026-11-21T21:50:00Z'), false);
     assert.equal(choose('other', 'other-startup', '2026-11-21T21:55:00Z'), false);
-    assert.equal(choose('main', 'odd', '2026-11-21T22:15:00Z'), false);
     assert.equal(writes.length, 0, 'skipping startup must not reserve a wheel tournament');
+    assert.equal(choose('main', 'odd', '2026-11-21T22:15:00Z'), true);
     assert.equal(choose('main', 'midnight', '2026-11-21T23:05:00Z'), true);
     assert.equal(choose('main', 'after-midnight', '2026-11-21T23:25:00Z'), false);
   }
@@ -60,7 +61,7 @@ test('crossing 22:00 keeps the current tournament classic and selects the next t
   assert.equal(saved.main.tournamentId, 'next-tournament');
 });
 
-test('the first selection uses the server startup time even if no tournament starts before the next even hour', () => {
+test('the first selection uses the server startup time even if no tournament starts before the next hour', () => {
   const schedule = createTournamentWheelSchedule({ startedAt: Date.parse('2026-11-21T20:59:00Z'),
     read: () => ({}), write() {} });
   assert.equal(schedule.select({ id: 'main', tournament: { id: 'first' } },
@@ -69,7 +70,7 @@ test('the first selection uses the server startup time even if no tournament sta
 
 test('summer time and the repeated autumn hour use Paris calendar slots', () => {
   assert.equal(tournamentWheelSlot(Date.parse('2026-07-01T00:00:00Z')), '2026-07-01T02');
-  assert.equal(tournamentWheelSlot(Date.parse('2026-03-29T01:00:00Z')), null);
+  assert.equal(tournamentWheelSlot(Date.parse('2026-03-29T01:00:00Z')), '2026-03-29T03');
   assert.equal(tournamentWheelSlot(Date.parse('2026-10-25T00:30:00Z')), '2026-10-25T02');
   assert.equal(tournamentWheelSlot(Date.parse('2026-10-25T01:30:00Z')), '2026-10-25T02');
 });

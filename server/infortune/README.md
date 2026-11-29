@@ -15,13 +15,12 @@ habituelle `npm start`, ce poste possède `.Tmp/gobble-development.json` avec
 lui ni `--local`, le démarrage ordinaire conserve les verrous de publication.
 La production ignore ce fichier et refuse `--local`. Un backend
 déjà démarré doit être relancé avec l’accord de Paul pour charger ce mode.
-Ces réglages permettent la roue pour le premier tournoi de chaque heure paire
-(0 h, 2 h, 4 h… en Europe/Paris), dans chaque salle. Le choix est figé au début
+Ces réglages permettent la roue pour le premier tournoi de chaque heure
+(heure de Paris), dans chaque salle. Le choix est figé au début
 de l’introduction et annoncé aux clients par `wheelEnabled`. Le fichier
 `tournament-wheel-schedule.json` du dossier de données conserve les créneaux
-déjà utilisés après un redémarrage. Si le serveur démarre pendant une heure
-paire, le créneau en cours est ignoré, même s’il n’a pas été utilisé : la roue
-attend la prochaine heure paire. Le passage à une heure paire ne lance aucun
+déjà utilisés après un redémarrage. Au démarrage, le serveur ignore le créneau
+en cours et attend l’heure suivante. Le changement d’heure ne lance aucun
 tournoi et ne modifie pas celui en cours ; le choix se fait au départ du suivant.
 Les autres tournois utilisent les pauses,
 récompenses et classements classiques, sans cagnotte ni énigme de la roue.

@@ -1,14 +1,13 @@
 import React from "react";
-import notes from "../../../../docs/patch-notes/2026-11-16-mineure.md?raw";
 
 // The Markdown file is the editable source of the notes displayed in About.
-const [heading, ...entries] = notes.trim().split(/\r?\n\s*\r?\n/);
 function Emphasis({ text }) {
   return text.split("**").map((part, index) => index % 2
     ? <strong key={index}>{part}</strong> : part);
 }
 
-export default function PatchNotes20261116Minor({ menuDarkMode = false }) {
+export default function MinorPatchNotes({ notes, menuDarkMode = false }) {
+  const [heading, ...entries] = notes.trim().split(/\r?\n\s*\r?\n/);
   return (
     <article className={`rounded-xl border p-3 ${menuDarkMode
       ? "border-violet-300/25 bg-violet-400/10"

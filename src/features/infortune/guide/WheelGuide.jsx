@@ -6,7 +6,7 @@ const pages = [
   {
     short: 'La cagnotte', title: 'Fais grandir ta cagnotte', image: 'cagnotte-v1',
     alt: 'Le plateau de la roue, les trois candidats et leur cagnotte en euros.',
-    content: <><p>Le <strong>premier tournoi de chaque heure paire</strong> (0 h, 2 h, 4 h… heure de Paris) est un tournoi avec la roue, annoncé dès son introduction. Les autres tournois restent classiques.</p>
+    content: <><p>Le <strong>premier tournoi qui commence à chaque nouvelle heure</strong> propose la roue. Le tournoi en cours se termine normalement. La roue est annoncée dès l’introduction du tournoi suivant.</p>
       <p>Dans un tournoi avec la roue, tu as <strong>4 lancers</strong> entre les manches pour préparer ta finale.</p>
       <p>Les <strong>3 premiers sont facultatifs</strong> : clique sur Christian dans le bandeau des résultats dans les 20 secondes. Sinon, le serveur tire pour toi avec les mêmes cases et probabilités. Le <strong>4e lancer est obligatoire</strong>.</p>
       <p>Le montant obtenu s’ajoute à ta <strong>cagnotte en euros</strong>. Un bon lancer rapporte 50 € de plus, un lancer parfait 100 €. Chaque gobble trouvé ajoute aussi 100 €, en plus des 5 gobblars gagnés.</p>
