@@ -4,13 +4,15 @@ import { INFORTUNE_LEADER_WINDOW_MS } from './infortuneLeaders.js';
 export const INFORTUNE_LAUNCH_WINDOW_MS = 10_000;
 export const INFORTUNE_WINDOW_MS = 40_000;
 export const INFORTUNE_RESULTS_READING_MS = 20_000;
+export const FINAL_ROUND_RESULTS_MS = 30_000;
 export const INFORTUNE_OUTRO_MS = 6_000;
 export const INFORTUNE_EXCHANGE_REPLAY_MS = 10_100;
 
 export function scheduleInfortuneAfterResults(policy, resultsReadyAt, roundEndedAt = resultsReadyAt, outroMs = INFORTUNE_OUTRO_MS) {
   if (!policy?.enabled) return policy;
-  return { ...policy, afterResults: true, resultsReadyAt, resultsVisibleAt: Math.max(resultsReadyAt, roundEndedAt + outroMs),
-    openedAt: Math.max(resultsReadyAt, roundEndedAt + outroMs) + INFORTUNE_RESULTS_READING_MS };
+  const resultsVisibleAt = Math.max(resultsReadyAt, roundEndedAt + outroMs);
+  return { ...policy, afterResults: true, resultsReadyAt, resultsVisibleAt,
+    openedAt: resultsVisibleAt + (policy.finalRound ? FINAL_ROUND_RESULTS_MS : INFORTUNE_RESULTS_READING_MS) };
 }
 
 export function infortuneRoundPolicy({ enabled, training, round, totalRounds }) {

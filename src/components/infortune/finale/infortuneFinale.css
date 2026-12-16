@@ -18,8 +18,10 @@
 .infortune-finale-shop__heading p { color: #9daec4; font-size: 11px; margin: 0 0 16px; }
 .infortune-finale-shop__heading p strong { color: #ffe2a0; }
 .infortune-finale-shop__heading p span { padding: 0 8px; opacity: .5; }
-.infortune-finale-shop__keyboard { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 5px; }
-.infortune-finale-shop__keyboard button { min-height: 49px; border-radius: 7px; border: 1px solid #38546c; background: linear-gradient(#183149, #0e1d30); color: #e7f5ff; font-size: 18px; font-weight: 650; transition: border-color .15s, background .15s; }
+.infortune-finale-shop__keyboard { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px 1%; }
+/* Centrer WXCVBN sous les deux rangées de dix touches. */
+.infortune-finale-shop__keyboard > button:nth-child(21) { grid-column-start: 3; }
+.infortune-finale-shop__keyboard button { min-height: 49px; min-width: 0; padding-inline: 0; border-radius: 7px; border: 1px solid #38546c; background: linear-gradient(#183149, #0e1d30); color: #e7f5ff; font-size: 18px; font-weight: 650; transition: border-color .15s, background .15s; }
 .infortune-finale-shop__keyboard button small { display: block; font-size: 9px; font-weight: 400; color: #9ab1c9; margin-top: 3px; }
 .infortune-finale-shop__keyboard button.is-vowel { border-color: #8a7349; color: #ffe0a2; background: linear-gradient(#3b3429, #251f1c); }
 .infortune-finale-shop__keyboard button:not(:disabled):hover { border-color: #ffe9b9; background: #304a5c; }
@@ -61,7 +63,6 @@
   .infortune-finale__topline > p { font-size: 8px; letter-spacing: .08em; }
   .infortune-finale__bank { min-width: 100px; padding: 8px 10px; }
   .infortune-finale__bank > strong { font-size: 27px; }
-  .infortune-finale-shop__keyboard { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .infortune-finale-shop__keyboard button { min-height: 47px; }
 }
 @media (prefers-reduced-motion: reduce) {

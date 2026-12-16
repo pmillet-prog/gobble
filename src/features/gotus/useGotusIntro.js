@@ -8,6 +8,6 @@ export default function useGotusIntro({ active, controller, state }) {
   // The controller survives new training words and reconnects. A restored live
   // puzzle with guesses already made opens directly on its board.
   const playing = active && completedFor !== controller && !!state.firstLetter &&
-    state.attempts.length === 0 && !TERMINAL.has(state.phase);
+    state.puzzleIndex === 0 && state.attempts.length === 0 && !TERMINAL.has(state.phase);
   return { playing, finish };
 }

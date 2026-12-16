@@ -1,8 +1,9 @@
-import { getChalkboardTextHeight as getTextHeight } from "../../../shared/chalkboardText.js";
+import { getChalkboardTextBounds, getChalkboardTextHeight as getTextHeight } from "../../../shared/chalkboardText.js";
+import { CHALKBOARD_WORLD } from "../../../shared/chalkboardRules.js";
 import { getErasureBounds } from "../../../shared/chalkboardErasure.js";
 export { getTextHeight };
 
-export const CHALKBOARD_WORLD = Object.freeze({ width: 24000, height: 1000 });
+export { CHALKBOARD_WORLD };
 export const CHALKBOARD_TILE_SIZE = 512;
 
 export const CHALKBOARD_PALETTE = Object.freeze([
@@ -104,16 +105,7 @@ export function getElementBounds(element) {
     }
     return { minX, minY, maxX, maxY };
   }
-  const halfWidth = (element.width * element.scale) / 2;
-  const halfHeight = (getTextHeight(element) * element.scale) / 2;
-  const cos = Math.abs(Math.cos(element.angle));
-  const sin = Math.abs(Math.sin(element.angle));
-  return {
-    minX: element.cx - halfWidth * cos - halfHeight * sin - 12,
-    minY: element.cy - halfWidth * sin - halfHeight * cos - 12,
-    maxX: element.cx + halfWidth * cos + halfHeight * sin + 12,
-    maxY: element.cy + halfWidth * sin + halfHeight * cos + 12,
-  };
+  return getChalkboardTextBounds(element);
 }
 
 export function boundsIntersect(a, b) {

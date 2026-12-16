@@ -1,13 +1,13 @@
 import { constants as cryptoConstants, publicEncrypt, randomUUID } from "crypto";
-import { CHALKBOARD_BOARD, normalizeChalkboardFont } from "../../shared/chalkboardRules.js";
+import { CHALKBOARD_BOARD, CHALKBOARD_WORLD, normalizeChalkboardFont } from "../../shared/chalkboardRules.js";
 import { CHALKBOARD_LIMITS, chalkboardDraftFits } from "../../shared/chalkboardLimits.js";
 import { chalkboardFontCatalog } from "./chalkboardFontCatalog.js";
-import { getChalkboardTextHeight, normalizeChalkboardLineBreaks, normalizeChalkboardTextColor } from "../../shared/chalkboardText.js";
+import { chalkboardTextFits, fitChalkboardText, getChalkboardTextBounds, normalizeChalkboardLineBreaks, normalizeChalkboardTextColor } from "../../shared/chalkboardText.js";
 import { erasuresFitBudget, normalizeChalkboardErasure } from "../../shared/chalkboardErasure.js";
 import { prepareChalkboardCleanup, prepareChalkboardErasures } from "./chalkboardErasure.js";
 
 export const CHALKBOARD_BOARDS = Object.freeze([CHALKBOARD_BOARD]);
-export const CHALKBOARD_WORLD = Object.freeze({ width: 24000, height: 1000 });
+export { CHALKBOARD_WORLD };
 
 const BOARD_ALIASES = new Set([CHALKBOARD_BOARD, "feedback"]);
 const MAX_POINTS_PER_STROKE = CHALKBOARD_LIMITS.maxStrokePoints;
@@ -89,7 +89,7 @@ function normalizeText(raw, index, fontIds) {
   const text = String(raw?.text || "").toLocaleUpperCase("fr-FR").normalize("NFC")
     .replace(/\s+/g, " ").trim().slice(0, MAX_TEXT_LENGTH);
   if (!text) return null;
-  return {
+  return fitChalkboardText({
     type: "text",
     id: String(raw?.id || `text-${index}`).slice(0, 80),
     seed: Math.trunc(finiteNumber(raw?.seed, index + 1)) >>> 0,
@@ -104,7 +104,7 @@ function normalizeText(raw, index, fontIds) {
     fontSize: Math.round(clamp(finiteNumber(raw?.fontSize, 64), 24, 150) * 10) / 10,
     scale: Math.round(clamp(finiteNumber(raw?.scale, 1), 0.3, 4) * 1000) / 1000,
     angle: normalizeAngle(raw?.angle),
-  };
+  });
 }
 
 function getElementBounds(element) {
@@ -122,18 +122,7 @@ function getElementBounds(element) {
     }
     return { minX, minY, maxX, maxY };
   }
-  const halfWidth = (element.width * element.scale) / 2;
-  const halfHeight = (getChalkboardTextHeight(element) * element.scale) / 2;
-  const cos = Math.abs(Math.cos(element.angle));
-  const sin = Math.abs(Math.sin(element.angle));
-  const extentX = halfWidth * cos + halfHeight * sin + 10;
-  const extentY = halfWidth * sin + halfHeight * cos + 10;
-  return {
-    minX: element.cx - extentX,
-    minY: element.cy - extentY,
-    maxX: element.cx + extentX,
-    maxY: element.cy + extentY,
-  };
+  return getChalkboardTextBounds(element);
 }
 
 function mergeBounds(bounds, next) {
@@ -162,6 +151,7 @@ function normalizeIntervention(raw, fontIds) {
         ? normalizeChalkboardErasure(rawElement)
         : null;
     if (!element) continue;
+    if (element.type === "text" && !chalkboardTextFits(element)) return { ok: false, error: "text_out_of_bounds" };
     elements.push(element);
     if (element.type !== "erase") bounds = mergeBounds(bounds, getElementBounds(element));
   }
@@ -297,7 +287,7 @@ export function createChalkboardService({ now = () => Date.now(), auditPublicKey
     const erasures = prepareChalkboardErasures(boards.get(board), sourceElements, identity, cleanup.removals);
     if (!erasures.ok) return erasures;
     const normalized = normalizeIntervention(raw, fontCatalog.getFonts().map(font => font.id));
-    if (!normalized.ok && !hasErasures) return normalized;
+    if (!normalized.ok && (!hasErasures || normalized.error !== "empty_intervention")) return normalized;
     if (!normalized.ok && !erasures.updates.size && !cleanup.removals.size) return { ok: true, ...getSnapshot(board, identity), intervention: null };
     if (erasures.updates.size || cleanup.removals.size) boards.set(board, boards.get(board)
       .filter(entry => !cleanup.removals.has(entry))

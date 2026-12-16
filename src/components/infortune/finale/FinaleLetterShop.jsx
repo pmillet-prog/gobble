@@ -1,6 +1,9 @@
 import React from "react";
-import { FINALE_ALPHABET, FINALE_VOWELS, finaleLetterCost } from "../../../../shared/infortuneFinaleRules.js";
+import { FINALE_VOWELS, finaleLetterCost } from "../../../../shared/infortuneFinaleRules.js";
 import { finaleBankExhausted, finaleGobblarPrice } from '../../../../shared/infortuneFinalePurchases.js';
+import { FINALE_KEY_ROWS } from "./finaleKeyboard.js";
+
+const SHOP_LETTERS = Array.from(FINALE_KEY_ROWS.join(""));
 
 export default function FinaleLetterShop({ state, onBuy, mode = "buy", onType, onErase }) {
   const purchased = new Set(state.purchased);
@@ -13,7 +16,7 @@ export default function FinaleLetterShop({ state, onBuy, mode = "buy", onType, o
         : <>Consonne <strong>{state.rules.consonantCost} €</strong><span> / </span>Voyelle <strong>{state.rules.vowelCost} €</strong></>}
     </p></div>}
     <div className="infortune-finale-shop__keyboard">
-      {Array.from(FINALE_ALPHABET).map(letter => {
+      {SHOP_LETTERS.map(letter => {
         const used = purchased.has(letter), cost = gobblars ? gobblarPrice : finaleLetterCost(letter, state.rules);
         return <button key={letter} type="button" aria-pressed={mode === "buy" ? used : undefined}
           className={`${mode === "buy" && FINALE_VOWELS.includes(letter) ? "is-vowel" : ""}${mode === "buy" && used ? " is-purchased" : ""}`}

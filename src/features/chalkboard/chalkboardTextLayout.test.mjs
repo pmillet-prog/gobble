@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getChalkboardTextLines, normalizeChalkboardLineBreaks } from "../../../shared/chalkboardText.js";
+import { chalkboardTextFits, fitChalkboardText, getChalkboardTextLines, normalizeChalkboardLineBreaks } from "../../../shared/chalkboardText.js";
 import { layoutChalkboardText, getChalkboardTextPlacementLimits, reflowChalkboardText } from "./chalkboardTextLayout.js";
 import { normalizeChalkboardMessage, getChalkboardEditableText, resizeChalkboardTextWidth } from "./chalkboardTextDraft.js";
 import { findChalkboardTextPlacement } from "./chalkboardTextPlacement.js";
@@ -134,4 +134,32 @@ test("invalid line offsets cannot create empty lines, split surrogate pairs or d
 
 test("legacy messages keep their original single-line height", () => {
   assert.equal(getTextHeight({ text: "OLD MESSAGE", fontSize: 68 }), 68 * 1.32);
+});
+
+test("fitting a long paragraph keeps all four rotated corners inside and matches publication", () => {
+  const service = createChalkboardService();
+  const base = reflowChalkboardText(makeElement(paragraph, { width: 900, height: 600 }), 900, measure);
+  for (const [cx, cy] of [[0, 0], [24000, 0], [0, 1000], [24000, 1000]]) {
+    for (const angle of [0, -.7, 1.5708, 2.44]) {
+      const input = { ...base, cx, cy, angle, scale: 4 };
+      const fitted = fitChalkboardText(input);
+      assert.equal(chalkboardTextFits(fitted), true);
+      assert.deepEqual(fitChalkboardText(fitted), fitted);
+      for (const x of [-1, 1]) for (const y of [-1, 1]) {
+        const corner = localToWorld(fitted, x * fitted.width / 2, y * getTextHeight(fitted) / 2);
+        assert.ok(corner.x >= 12 && corner.x <= 23988 && corner.y >= 12 && corner.y <= 988);
+      }
+      const stored = service.addIntervention("free", { elements: [input] }, { userId: 7 }).intervention.elements[0];
+      for (const key of ["cx", "cy", "scale", "angle", "lineBreaks", "text"]) assert.deepEqual(stored[key], fitted[key]);
+    }
+  }
+});
+
+test("a valid message keeps its size and moves only along the overflowing axis", () => {
+  const input = { ...makeElement("BONJOUR", { width: 900, height: 600 }), cy: 998, cx: 502.3 };
+  const fitted = fitChalkboardText(input);
+  assert.ok(fitted.cy < input.cy);
+  assert.equal(fitted.cx, input.cx);
+  assert.equal(fitted.scale, input.scale);
+  assert.equal(chalkboardTextFits(fitted), true);
 });

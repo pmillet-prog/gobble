@@ -1,19 +1,20 @@
 import React from "react";
 import { CHALKBOARD_LIMITS } from "../../../shared/chalkboardLimits.js";
-import { CHALKBOARD_WORLD, createElementId, createRandomSeed, getTextHeight } from "./chalkboardModel.js";
+import { createElementId, createRandomSeed, getTextHeight } from "./chalkboardModel.js";
 import { findChalkboardTextPlacement } from "./chalkboardTextPlacement.js";
 import { pickChalkboardFont } from "./chalkboardFonts.js";
 import { getChalkboardTextPlacementLimits, getChalkboardTextViewport, reflowChalkboardText } from "./chalkboardTextLayout.js";
 import { getChalkboardEditableText, normalizeChalkboardMessage } from "./chalkboardTextDraft.js";
-import { normalizeChalkboardTextColor } from "../../../shared/chalkboardText.js";
+import { chalkboardTextFits, fitChalkboardText, normalizeChalkboardTextColor } from "../../../shared/chalkboardText.js";
 
 // Typing and handle gestures form one cancellable edit, not one undo per key.
 export default function useChalkboardTextEntry({ fontCatalog, elementsRef, replaceElements, setSelectedTextId, setLimitReached }) {
   const [entry, setEntry] = React.useState(null);
   const entryRef = React.useRef(null);
+  const paused = React.useRef(null);
   const preferredStyle = React.useRef({ font: "", color: normalizeChalkboardTextColor() });
   const publishEntry = value => { entryRef.current = value; setEntry(value); };
-  const clear = React.useCallback(() => { entryRef.current = null; setEntry(null); }, []);
+  const clear = React.useCallback(() => { paused.current = null; entryRef.current = null; setEntry(null); }, []);
   const begin = React.useCallback(position => {
     if (!fontCatalog.ready) return;
     const original = position.element;
@@ -55,9 +56,8 @@ export default function useChalkboardTextEntry({ fontCatalog, elementsRef, repla
       const placement = !previous && current.autoPlace ? findChalkboardTextPlacement(element, current.occupied, limits) : element;
       if (placement) Object.assign(element, { cx: placement.cx, cy: placement.cy });
     }
-    element.cx = Math.round(Math.max(0, Math.min(CHALKBOARD_WORLD.width, element.cx)) * 10) / 10;
-    element.cy = Math.round(Math.max(0, Math.min(CHALKBOARD_WORLD.height, element.cy)) * 10) / 10;
     element.width = Math.round(element.width * 10) / 10;
+    element = fitChalkboardText(element);
     replaceElements(previous ? elementsRef.current.map(value => value.id === current.id ? element : value)
       : [...elementsRef.current, element], { remember: false });
     setSelectedTextId(current.id);
@@ -74,22 +74,40 @@ export default function useChalkboardTextEntry({ fontCatalog, elementsRef, repla
       const styled = { ...previous, font, color };
       // Changing typeface reflows the words within the existing width while
       // keeping the player's position, rotation and scale. Color needs no reflow.
-      const element = font === previous.font ? styled : reflowChalkboardText(styled, previous.width);
+      let element = font === previous.font ? styled : reflowChalkboardText(styled, previous.width);
       element.width = Math.round(element.width * 10) / 10;
+      element = fitChalkboardText(element);
       replaceElements(elementsRef.current.map(value => value.id === current.id ? element : value), { remember: false });
     }
     preferredStyle.current = { font, color };
     publishEntry({ ...current, font, color });
   }, [elementsRef, fontCatalog.fonts, replaceElements]);
-  const finish = React.useCallback(() => {
+  const finish = React.useCallback(({ switching = false } = {}) => {
     const current = entryRef.current;
     if (!current) return;
     const after = elementsRef.current;
-    // Store the pre-composition snapshot once for the existing undo command.
-    replaceElements(current.before, { remember: false });
-    replaceElements(after);
+    const text = after.find(element => element.id === current.id);
+    if (!switching && (!text || !chalkboardTextFits(text))) return;
+    if (text && after !== current.before) {
+      // One local undo step for typing. A later drawing must survive cancelling
+      // the next text edit, so resuming starts a new undo step.
+      replaceElements(current.before, { remember: false });
+      replaceElements(after);
+    } else if (!text) {
+      replaceElements(current.before, { remember: false });
+    }
     clear();
+    if (switching) paused.current = { element: text || current.element, rawText: current.rawText };
   }, [clear, elementsRef, replaceElements]);
+  const resume = React.useCallback(viewport => {
+    const saved = paused.current;
+    paused.current = null;
+    if (!saved?.element || !elementsRef.current.includes(saved.element)) return false;
+    const element = saved.element;
+    begin({ element, viewport, worldX: element.cx, worldY: element.cy });
+    publishEntry({ ...entryRef.current, rawText: saved.rawText });
+    return true;
+  }, [begin, elementsRef]);
   const cancel = React.useCallback(() => {
     const current = entryRef.current;
     if (!current) return;
@@ -97,5 +115,5 @@ export default function useChalkboardTextEntry({ fontCatalog, elementsRef, repla
     setSelectedTextId("");
     clear();
   }, [clear, replaceElements, setSelectedTextId]);
-  return { entry, entryRef, begin, update, updateStyle, finish, cancel, clear };
+  return { entry, entryRef, begin, resume, update, updateStyle, finish, cancel, clear };
 }

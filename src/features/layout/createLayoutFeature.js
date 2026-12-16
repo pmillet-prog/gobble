@@ -34,7 +34,6 @@ export function createInitialLayoutState(viewport = readViewportMode()) {
     desktopColumnResizeActiveIndex: null,
     desktopGridMetrics: { gapPx: 24, width: 0 },
     desktopMainGridHeight: null,
-    desktopResultsDrawerLayout: null,
     desktopViewportResizeInProgress: false,
     gridWidth: null,
     installMessage: "",

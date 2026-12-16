@@ -7,8 +7,14 @@ import { CHALKBOARD_PNG_VERSION } from './chalkboardExportVersion.js';
 export function runChalkboardExportWorker(workerData) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./chalkboardExportWorker.js", import.meta.url), { workerData });
+    // Five minutes without progress, even on slower machines. Rendering can
+    // report at most one completion per strip. Mail has no progress messages.
     const timer = setTimeout(() => { void worker.terminate(); reject(new Error("export_timeout")); }, 300000);
-    worker.once("message", message => {
+    worker.on("message", message => {
+      if (message.stripRendered && workerData.action === "render") {
+        timer.refresh();
+        return;
+      }
       clearTimeout(timer);
       if (message.ok) resolve(message.result);
       else reject(new Error(message.error));
@@ -38,7 +44,8 @@ export function createChalkboardExports({ service,
         if (!filename || (job.png_version || 0) < CHALKBOARD_PNG_VERSION) {
           // Keep the previous archive readable until its replacement is complete.
           filename = path.join(directory, `${job.id}${filename ? `.v${CHALKBOARD_PNG_VERSION}` : ''}.png`);
-          await runWorker({ action: "render", snapshot: JSON.parse(job.snapshot), filename });
+          // Parse large weekly snapshots off the game thread.
+          await runWorker({ action: "render", snapshot: job.snapshot, filename });
           await service.repository.setPng(job.id, filename, CHALKBOARD_PNG_VERSION);
         }
         // Local archives remain available without SMTP attempts or retries.

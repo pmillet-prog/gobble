@@ -1,0 +1,45 @@
+.workshop {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: #101914;
+  color: #f9f4e5;
+  font: 14px/1.35 system-ui, sans-serif;
+}
+.workshop header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 16px;
+  background: #192b25;
+  border-bottom: 1px solid #495d52;
+}
+.workshop header div { margin-right: auto; }
+.workshop header span { display: block; font-size: 12px; color: #8ddcb6; font-variant-numeric: tabular-nums; }
+.workshop header .error { color: #ffb59e; }
+.workshop header p { margin: 0; color: #f9d482; font-weight: 600; }
+.workshop :is(button, select) {
+  padding: 8px 10px;
+  border: 1px solid #597368;
+  border-radius: 7px;
+  color: inherit;
+  background: #243f35;
+  font: inherit;
+  cursor: pointer;
+}
+.workshop button:disabled { opacity: .5; cursor: default; }
+.workshop :is(button:enabled, select):hover { background: #345344; }
+.workshop .stage { position: relative; overflow: hidden; display: grid; place-items: center; }
+.workshop iframe {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(var(--zoom, 1));
+  border: 0;
+  background: #e8dfca;
+}
+@media (max-width: 640px) {
+  .workshop header { font-size: 12px; padding: 6px; gap: 5px; }
+  .workshop :is(select, button) { padding: 5px; flex: 1; }
+}

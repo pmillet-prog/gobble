@@ -1,6 +1,7 @@
 import React from "react";
 
 const paths = {
+  add: "M5 12h14M12 5v14",
   back: "m14 5-7 7 7 7M7 12h14",
   mail: "M3 5h18v14H3V5Zm0 1 9 7 9-7",
   write: "m4 20 4-1L20 7a2.1 2.1 0 0 0-3-3L5 16l-1 4Zm11-14 3 3M4 22h16",

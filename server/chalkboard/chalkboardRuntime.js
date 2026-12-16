@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { createChalkboardService } from "./chalkboardService.js";
 import { openChalkboardRepository } from "./chalkboardRepository.js";
+import { createChalkboardViews } from "./chalkboardViews.js";
+import { CHALKBOARD_BOARD } from "../../shared/chalkboardRules.js";
 
 export async function createPersistentChalkboard({
   dataDir = process.env.GOBBLE_DATA_DIR || fileURLToPath(new URL("../../data/", import.meta.url)),
@@ -10,6 +12,7 @@ export async function createPersistentChalkboard({
 } = {}) {
   const store = repository || await openChalkboardRepository(path.join(dataDir, "chalkboard.sqlite"));
   const core = createChalkboardService({ ...options, now });
+  const views = createChalkboardViews();
   const saved = await store.load();
   if (saved) core.restoreState(saved);
   else await store.save(null, core.exportState(), now());
@@ -21,12 +24,14 @@ export async function createPersistentChalkboard({
   };
   const execute = (method, args) => exclusive(async () => {
     const before = core.exportState();
+    let result, after;
     try {
-      const result = core[method](...args);
-      const after = core.exportState();
+      result = core[method](...args);
+      after = core.exportState();
       if (before.revision !== after.revision || before.weekId !== after.weekId) await store.save(before, after, now());
-      return result;
     } catch (error) { core.restoreState(before); throw error; }
+    views.update({ weekId: after.weekId, revision: after.revision, interventions: after.boards[CHALKBOARD_BOARD] });
+    return result;
   });
   const runtime = Object.fromEntries(["getSnapshot", "getActivity", "addIntervention", "deleteIntervention", "undoLastDeletion", "canUndoDeletion", "exportSealedAudit"].map(method => [method, (...args) => execute(method, args)]));
   runtime.getFonts = core.getFonts;
@@ -35,7 +40,8 @@ export async function createPersistentChalkboard({
     return exclusive(() => store.enqueue(core.exportState(), `manual-${randomUUID()}`, now(), String(identity.userId)));
   };
   runtime.repository = Object.fromEntries(["nextExport", "setPng", "markSent", "markFailed", "exportStatus", "listArchives", "getArchive"].map(method => [method, (...args) => exclusive(() => store[method](...args))]));
-  runtime.close = async () => { await queue; await store.close(); };
+  runtime.views = views;
+  runtime.close = async () => { await queue; await views.close(); await store.close(); };
   // Reconcile a Monday crossed while the process was offline, before serving.
   await runtime.getSnapshot("free");
   return runtime;

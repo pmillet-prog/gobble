@@ -36,23 +36,27 @@ export function createGotusStatsRepository({ getDb, now = Date.now }) {
     return normalizeGotusProgress(row?.wins);
   }
 
-  async function recordWin({ userId, roomId, roundId, wonAt = now(), attemptsUsed, training } = {}) {
+  async function recordWin({ userId, roomId, roundId, puzzleIndex = 0, wonAt = now(), attemptsUsed, training } = {}) {
     if (training !== false) return { ok: true, recorded: false, excluded: true, achievementAwards: [] };
     const room = String(roomId || "").trim();
     const round = String(roundId || "").trim();
-    const eventKey = `gotus:${JSON.stringify([room, round])}`;
+    // Live round IDs are timestamps. Keep the existing key for the first word,
+    // and scope subsequent receipts without changing the public round ID.
+    const winKey = puzzleIndex === 0 ? round : `${round}:gotus:${puzzleIndex}`;
+    const eventKey = `gotus:${JSON.stringify([room, winKey])}`;
     if (!Number.isSafeInteger(userId) || userId <= 0 || !room || !round || eventKey.length > 240 ||
+        !Number.isSafeInteger(puzzleIndex) || puzzleIndex < 0 ||
         !Number.isFinite(wonAt) || wonAt < 0 || !Number.isSafeInteger(attemptsUsed) || attemptsUsed <= 0) {
       throw new Error("invalid_gotus_win");
     }
     const db = await init();
     return runSqliteImmediateTransaction(db, async () => {
       if (!await db.get("SELECT id FROM users WHERE id=?", userId)) return { ok: false, error: "unknown_player" };
-      const previous = await db.get("SELECT receipt FROM gotus_wins WHERE user_id=? AND room_id=? AND round_id=?", userId, room, round);
+      const previous = await db.get("SELECT receipt FROM gotus_wins WHERE user_id=? AND room_id=? AND round_id=?", userId, room, winKey);
       if (previous) return { ...JSON.parse(previous.receipt), recorded: false, duplicate: true };
       const before = await profile(userId);
       await db.run("INSERT INTO gotus_wins(user_id,room_id,round_id,won_at,attempts_used) VALUES(?,?,?,?,?)",
-        userId, room, round, wonAt, attemptsUsed);
+        userId, room, winKey, wonAt, attemptsUsed);
       const next = await db.get(`INSERT INTO gotus_totals(user_id,wins,updated_at) VALUES(?,1,?)
         ON CONFLICT(user_id) DO UPDATE SET wins=wins+1,updated_at=MAX(updated_at,excluded.updated_at) RETURNING wins`, userId, wonAt);
       const after = normalizeGotusProgress(next.wins);
@@ -72,7 +76,7 @@ export function createGotusStatsRepository({ getDb, now = Date.now }) {
       });
       const result = { ok: true, recorded: true, duplicate: false, progression: { before, after, reward }, achievementAwards };
       await db.run("UPDATE gotus_wins SET receipt=? WHERE user_id=? AND room_id=? AND round_id=?",
-        JSON.stringify(result), userId, room, round);
+        JSON.stringify(result), userId, room, winKey);
       return result;
     }, { label: "gotus-win" });
   }

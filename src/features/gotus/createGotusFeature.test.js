@@ -55,6 +55,27 @@ test("Gotus dismissal and summary survive remount within the same identity and r
   assert.equal(restored.store.getState().dismissed, false);
 });
 
+test("a fresh puzzle clears the previous solution and keeps the count when time runs out", async () => {
+  const f = fixture();
+  const won = { started: true, phase: "won", puzzleIndex: 1, wordsFound: 2, attemptsUsed: 3, solution: "JARDIN", progression: rewardProgression };
+  f.feature.capture(42, won);
+  const current = { started: true, phase: "playing", puzzleIndex: 2, wordsFound: 2, attemptsUsed: 0 };
+  f.feature.capture(42, current);
+  f.feature.capture(42, won);
+  assert.equal(f.feature.store.getState().summary.solution, undefined);
+  assert.equal(f.feature.store.getState().summary.attemptsUsed, 0);
+  const done = f.feature.showRecap(42, { roundId: 42, results: [{ userId: 7, gotus: { ...current, phase: "expired" } }] });
+  f.feature.capture(42, won);
+  assert.equal(f.feature.store.getState().recap.solution, undefined);
+  f.feature.capture(42, { ...current, phase: "expired", solution: "BANANE" });
+  const recap = f.feature.store.getState().recap;
+  assert.equal(recap.solution, "BANANE");
+  assert.equal(recap.wordsFound, 2);
+  assert.equal(recap.won, false);
+  assert.equal(recap.progression.reward.amount, 500);
+  f.dispose(); await done;
+});
+
 test("public results preserve private rewards and stale UI reports cannot undo a win", async () => {
   const f = fixture();
   f.feature.capture(42, { started: true, phase: "won", attemptsUsed: 3, solution: "JARDIN", progression: rewardProgression });

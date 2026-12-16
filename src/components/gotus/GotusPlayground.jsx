@@ -52,7 +52,8 @@ export default function GotusPlayground({ active = true, socket, roundId, endsAt
   const panel = <section className={`${theme} gotus__playground`} inert={intro.playing || ending ? "" : undefined} aria-label={training ? "Entraînement Gotus" : "Gotus"}>
     <header className={`gotus__header${training ? "" : " gotus__header--timed"}`}><img src="/gotus/gotus-logo.webp" alt="Gotus" />
       <div className="gotus__heading">{training ? <><strong>Avec Thierry Baccardo</strong><span>Entraînement</span></>
-        : <><strong className="gotus__clock" role="timer" aria-label={`${state.remainingSeconds} secondes restantes`}>{state.remainingSeconds}</strong><span>Gotus</span></>}</div>
+        : <><strong className="gotus__clock" role="timer" aria-label={`${state.remainingSeconds} secondes restantes`}>{state.remainingSeconds}</strong>
+          <span>{state.wordsFound ? `Gotus × ${state.wordsFound}` : "Gotus"}</span></>}</div>
       <div className="gotus__header-actions">
         {compact && chat ? <GotusChatButton chat={chat} training={training} /> : null}
         {(onClose || onDismiss) ? <button type="button" className="gotus__close" onClick={close} aria-label="Fermer Gotus">×</button> : null}
@@ -67,7 +68,9 @@ export default function GotusPlayground({ active = true, socket, roundId, endsAt
     <div className="gotus__feedback" id={feedbackId} role="status" aria-live="polite" data-error={!!state.error}>{feedback}</div>
     {finished ? <div className="gotus__finish">
       {state.solution ? <><p>Le mot était</p><GotusSolution word={state.solution} onOpenDefinition={onOpenDefinition} /></> : null}
-      {training ? <button type="button" className="gotus__primary" onClick={() => { controller.newRound(); onNewRound?.(); }}>Nouveau mot</button> : <p>La manche cible continue pour les autres joueurs.</p>}
+      {training ? <button type="button" className="gotus__primary" onClick={() => { controller.newRound(); onNewRound?.(); }}>Nouveau mot</button>
+        : state.canAdvance && !ending ? <button type="button" className="gotus__primary" onClick={controller.nextWord}>Mot suivant</button>
+        : <p>La manche cible continue pour les autres joueurs.</p>}
       {progress}
     </div> : <>
       <form className="gotus__form" onSubmit={event => { event.preventDefault(); controller.submit(); }}>

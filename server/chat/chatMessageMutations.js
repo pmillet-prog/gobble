@@ -1,4 +1,4 @@
-export function createChatMessageMutations({ normalizeInstallId, isSystemChatEntry, censorTargetSpoilersInChatText, maxTextLength = 300 }) {
+export function createChatMessageMutations({ normalizeInstallId, isSystemChatEntry, censorTargetSpoilersInChatText }) {
   function findTarget(room, messageId, installId) {
     if (!room || typeof messageId !== "string" || !messageId.trim()) return { ok: false, error: "invalid_message_id" };
     const safeInstallId = normalizeInstallId(installId);
@@ -14,7 +14,7 @@ export function createChatMessageMutations({ normalizeInstallId, isSystemChatEnt
       if (!result.ok) return result;
       const trimmed = typeof text === "string" ? text.trim() : "";
       if (!trimmed) return { ok: false, error: "empty_text" };
-      if (trimmed.length > maxTextLength) return { ok: false, error: "text_too_long" };
+      // Player edits accept the same text as chat:send, including long messages.
       result.target.text = censorTargetSpoilersInChatText(room, trimmed);
       result.target.editedAt = Date.now();
       return { ok: true, message: result.target };

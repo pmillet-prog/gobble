@@ -14,8 +14,13 @@ export function createGotusCatalog(bank) {
       targets.some(word => !accepted.has(word))) throw new Error("invalid_gotus_catalog");
   return Object.freeze({
     has: word => accepted.has(word),
-    choose(random = Math.random) {
-      return targets[Math.max(0, Math.min(targets.length - 1, Math.floor(random() * targets.length)))];
+    choose(random = Math.random, previous = []) {
+      const start = Math.max(0, Math.min(targets.length - 1, Math.floor(random() * targets.length)));
+      for (let offset = 0; offset < targets.length; offset++) {
+        const word = targets[(start + offset) % targets.length];
+        if (!previous.includes(word)) return word;
+      }
+      return null;
     },
     acceptedCount: accepted.size,
     targetCount: targets.length,

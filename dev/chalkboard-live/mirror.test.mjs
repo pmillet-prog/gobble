@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createMirror } from "./mirror.mjs";
+
+test("les nouvelles entrées du live préservent les essais sans autoriser leur publication", async () => {
+  let time = Date.parse("2026-12-16T12:00Z");
+  const weekId = "2026-12-14";
+  const elements = [{ type: "stroke", points: [{ x: 10, y: 20 }, { x: 18, y: 32 }] }];
+  const remote = { id: "player", z: 1, elements, canErase: true };
+  let source = { ok: true, board: "free", weekId, revision: 3, interventions: [remote] };
+  const mirror = createMirror({ now: () => time, read: async () => source, views: { update() {} } });
+  const first = await mirror.getSnapshot();
+  assert.equal(first.interventions[0].canErase, false);
+  const attempt = mirror.addIntervention("free", { weekId, elements });
+  assert.ok(attempt.intervention.canErase);
+  assert.equal(mirror.addIntervention("free", { weekId, removeIds: ["player"] }).error, "erasure_forbidden");
+  time += 10000;
+  source = { ...source, revision: 4, interventions: [remote, { ...remote, id: "new", z: 2 }] };
+  const updated = await mirror.getSnapshot();
+  assert.ok(updated.revision > attempt.revision);
+  assert.deepEqual(updated.interventions.map(entry => entry.id), ["player", "new", attempt.intervention.id]);
+  assert.equal(mirror.status().trials, 1);
+  assert.equal(mirror.reset(), true);
+  assert.deepEqual((await mirror.getSnapshot()).interventions.map(entry => entry.id), ["player", "new"]);
+  assert.equal(mirror.status().trials, 0);
+  mirror.addIntervention("free", { weekId, elements });
+  time += 7 * 86400000;
+  source = { ...source, weekId: "2026-12-21", revision: 5, interventions: [] };
+  assert.deepEqual((await mirror.getSnapshot()).interventions, []);
+  assert.equal(mirror.addIntervention("free", { weekId, elements }).error, "stale_week");
+});

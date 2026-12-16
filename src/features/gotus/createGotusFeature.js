@@ -13,7 +13,10 @@ function preserveRecapDetails(summary, value, previous) {
     (total(incoming) === total(saved) && (!saved.reward || incoming.reward))) ? incoming : saved;
   // Local expiry and public results can omit the word; a private reveal can
   // also arrive after finalization. Fill missing details without undoing it.
-  const solution = summary.solution || previous?.solution || normalizeGotusSummary(value).solution;
+  const incomingSummary = normalizeGotusSummary(value);
+  const solution = summary.solution ||
+    (previous?.puzzleIndex === summary.puzzleIndex && previous.solution) ||
+    (incomingSummary.puzzleIndex === summary.puzzleIndex && incomingSummary.solution);
   return { ...summary, ...(solution ? { solution } : {}), ...(progression ? { progression } : {}) };
 }
 
@@ -46,9 +49,11 @@ export function createGotusFeature({ scope }, { storage = globalThis.sessionStor
     const state = store.getState();
     if (!state.key || String(roundId) !== String(state.roundId) || (!state.started && !value.started)) return;
     let summary = state.finalized ? state.summary : normalizeGotusSummary(value);
-    if (!state.finalized && state.summary && ((state.summary.won && !summary.won) ||
-      (terminal.has(state.summary.phase) && !terminal.has(summary.phase)) ||
-      summary.attemptsUsed < state.summary.attemptsUsed)) summary = state.summary;
+    const previous = state.summary;
+    if (!state.finalized && previous && (summary.puzzleIndex < previous.puzzleIndex ||
+      (summary.puzzleIndex === previous.puzzleIndex && ((previous.won && !summary.won) ||
+        (terminal.has(previous.phase) && !terminal.has(summary.phase)) ||
+        summary.attemptsUsed < previous.attemptsUsed)))) summary = previous;
     summary = preserveRecapDetails(summary, value, state.summary);
     if (state.started && Object.keys(summary).every(key => state.summary?.[key] === summary[key]) &&
       Object.keys(state.summary || {}).length === Object.keys(summary).length) return;

@@ -8,7 +8,7 @@ import { Server } from "socket.io";
 import cors from "cors";
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { randomUUID } from "crypto";
-import { infortuneRoundPolicy, infortuneBreakDuration, scheduleInfortuneAfterResults } from "../shared/infortuneIntermission.js";
+import { FINAL_ROUND_RESULTS_MS, infortuneRoundPolicy, infortuneBreakDuration, scheduleInfortuneAfterResults } from "../shared/infortuneIntermission.js";
 import { scheduleWheelClosing } from "./infortune/scheduleWheelClosing.js";
 import { scheduleFinaleBreak } from "./infortune/scheduleFinaleBreak.js";
 import { INFORTUNE_PLATEAU_VERSION } from "../shared/infortunePlateaus.js";
@@ -1952,7 +1952,6 @@ const MONSTROUS_QUALITY_ATTEMPTS = 320;
 const TOURNAMENT_TOTAL_ROUNDS = 5;
 const TOURNAMENT_SPECIAL_ROUNDS = [2, 4];
 const TOURNAMENT_MASSIVE_BOGGLE_ROUND = 3;
-const TOURNAMENT_RESULTS_BREAK_MS = 20 * 1000;
 const TOURNAMENT_FINAL_BREAK_MS = 17.5 * 1000;
 const NO_WHEEL_BREAK_MS = 30_000;
 const NO_WHEEL_TARGET_BREAK_MS = 20_000;
@@ -2092,7 +2091,6 @@ const chatAudit = await openChatAuditRepository(path.join(RUNTIME_DATA_DIR, "cha
 });
 const { updateChatMessageText, deleteChatMessage } = createChatMessageMutations({
   normalizeInstallId, isSystemChatEntry, censorTargetSpoilersInChatText,
-  maxTextLength: CHAT_MESSAGE_TEXT_MAX_LEN,
 });
 const auditedChatCommands = createAuditedChatCommands({
   archive: chatAudit, pushChatMessage, updateChatMessageText, deleteChatMessage,
@@ -3933,7 +3931,7 @@ function getEstimatedRoundDurationMs(room, plan) {
 
 function getTournamentBreakMs(room, plan, { finalRound = false } = {}) {
   const withWheel = room.tournament?.wheelEnabled === true;
-  if (finalRound) return TOURNAMENT_RESULTS_BREAK_MS + (withWheel ? TOURNAMENT_FINAL_BREAK_MS : NO_WHEEL_PODIUM_MS);
+  if (finalRound) return FINAL_ROUND_RESULTS_MS + (withWheel ? TOURNAMENT_FINAL_BREAK_MS : NO_WHEEL_PODIUM_MS);
   const configuredBreakMs = room?.config?.breakMs || DEFAULT_BREAK_DURATION_MS;
   const type = String(plan?.type || "normal");
   if (type === "target_long" || type === "target_score") {
@@ -11651,7 +11649,7 @@ async function endRoundForRoom(room) {
   if (!isTrainingRound && t && tournamentRound === (t.totalRounds || TOURNAMENT_TOTAL_ROUNDS)) {
     breakMs = getTournamentBreakMs(room, null, { finalRound: true });
     breakKind = "tournament_end";
-    tournamentSummaryAt = Date.now() + TOURNAMENT_RESULTS_BREAK_MS;
+    tournamentSummaryAt = Date.now() + FINAL_ROUND_RESULTS_MS;
     const puzzle = t.wheelEnabled === true
       ? chooseTournamentFinalePuzzle({ local: process.env.NODE_ENV !== "production" && process.env.GOBBLE_LOCAL_INFORTUNE_ENABLED === "1",
         recentIds: room.infortuneRecentPuzzles || [] }) : null;
@@ -11812,7 +11810,7 @@ async function endRoundForRoom(room) {
     await achievementRuntime.settleRound(room, results).catch(error => console.warn("Achievement round settlement failed", error));
   }
   if (openTournamentFinale) {
-    const schedule = scheduleInfortuneAfterResults({ enabled: true }, Date.now(), endRoundStartedAt, room.resultsPending?.skipOutro ? 0 : undefined);
+    const schedule = scheduleInfortuneAfterResults({ enabled: true, finalRound: true }, Date.now(), endRoundStartedAt, room.resultsPending?.skipOutro ? 0 : undefined);
     openTournamentFinale(schedule.openedAt);
     tournamentSummaryAt = room.infortuneFinale.publicSnapshot().podiumAt;
     breakMs = tournamentSummaryAt + TOURNAMENT_FINAL_BREAK_MS - Date.now();

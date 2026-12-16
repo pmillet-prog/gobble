@@ -183,7 +183,7 @@ function DesktopResultsWordList({
                   : "opacity, transform, max-height",
                 opacity: visible ? 1 : 0,
                 transform: isTrouvable || visible ? "translateY(0)" : "translateY(-8px)",
-                maxHeight: visible ? "48px" : "0px",
+                maxHeight: visible ? "var(--result-word-max-height, 48px)" : "0px",
                 paddingTop: visible ? "2px" : "0px",
                 paddingBottom: visible ? "2px" : "0px",
                 overflow: "hidden",

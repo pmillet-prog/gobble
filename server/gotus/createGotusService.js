@@ -29,20 +29,35 @@ export function createGotusService({ loadCatalog, loadProfile = async () => null
     return state;
   }
 
+  function newPuzzle(word, puzzleIndex) {
+    return {
+      word, puzzleIndex, phase: "playing", attempts: [], requests: new Map(),
+      known: [...word].map((letter, index) => index === 0 ? letter : ""),
+      persisted: false, wonAt: null,
+    };
+  }
+
+  function canAdvance(state, session) {
+    return (session.phase === "won" || session.phase === "lost") &&
+      session.puzzleIndex + 1 < state.catalog.targetCount && !state.closed && now() < state.round.endsAt;
+  }
+
   function snapshot(state, session) {
     const phase = state.closed && ["playing", "dismissed"].includes(session.phase) ? "expired" : session.phase;
     const terminal = ["won", "lost", "expired"].includes(phase);
     const summary = normalizeGotusSummary({
       phase, won: phase === "won", attemptsUsed: session.attempts.length,
-      ...(terminal ? { solution: state.word } : {}),
+      puzzleIndex: session.puzzleIndex, wordsFound: session.wordsFound,
+      ...(terminal ? { solution: session.word } : {}),
     });
     return {
       ok: true,
       roundId: state.round.id,
-      puzzleIndex: 0,
+      puzzleIndex: session.puzzleIndex,
+      canAdvance: canAdvance(state, session),
       phase,
       endsAt: state.round.endsAt,
-      firstLetter: state.word[0],
+      firstLetter: session.word[0],
       wordLength: GOTUS_WORD_LENGTH,
       maxAttempts: GOTUS_MAX_ATTEMPTS,
       known: [...session.known],
@@ -52,7 +67,7 @@ export function createGotusService({ loadCatalog, loadProfile = async () => null
       wordsFound: summary.wordsFound,
       summary,
       progression: copy(session.progression),
-      ...(terminal ? { solution: state.word } : {}),
+      ...(terminal ? { solution: session.word } : {}),
     };
   }
 
@@ -90,6 +105,7 @@ export function createGotusService({ loadCatalog, loadProfile = async () => null
       nick: context.nick,
       roomId: context.room.id,
       roundId: String(context.publicRoundId),
+      puzzleIndex: session.puzzleIndex,
       wonAt: session.wonAt,
       attemptsUsed: session.attempts.length,
       training: false,
@@ -106,9 +122,8 @@ export function createGotusService({ loadCatalog, loadProfile = async () => null
       const profile = context.devPreview ? null : await loadProfile(context.userId);
       requireRound(context);
       session = {
-        context, phase: "playing", attempts: [], known: [...state.word].map((letter, index) => index === 0 ? letter : ""),
-        requests: new Map(), progression: profile ? { before: profile, after: profile, reward: null } : null,
-        persisted: false, wonAt: null, onSummary,
+        ...newPuzzle(state.words[0], 0), context, onSummary, wordsFound: 0,
+        progression: profile ? { before: profile, after: profile, reward: null } : null,
       };
       state.sessions.set(context.playerKey, session);
     }
@@ -131,7 +146,7 @@ export function createGotusService({ loadCatalog, loadProfile = async () => null
             ? { kind, wordLength: GOTUS_WORD_LENGTH, maxAttempts: GOTUS_MAX_ATTEMPTS }
             : { kind };
           if (catalog) rounds.set(roundKey(roomId, round.id), {
-            round, catalog, word: catalog.choose(random), sessions: new Map(), closed: false, revealTimer: null,
+            round, catalog, words: [catalog.choose(random)], sessions: new Map(), closed: false, revealTimer: null,
           });
           return round.targetMiniGame;
         };
@@ -148,12 +163,29 @@ export function createGotusService({ loadCatalog, loadProfile = async () => null
       });
     },
 
+    next(context, payload = {}) {
+      return serialize(context, async () => {
+        const state = requireRound(context);
+        const session = state.sessions.get(context.playerKey);
+        if (!session) throw new Error("gotus_session_missing");
+        if (payload.puzzleIndex !== session.puzzleIndex) throw new Error("stale_puzzle");
+        if (!canAdvance(state, session)) throw new Error("gotus_next_unavailable");
+        await settleWin(state, session);
+        requireRound(context);
+        // The sequence is shared, but each player advances at their own pace.
+        const index = session.puzzleIndex + 1;
+        if (!state.words[index]) state.words.push(state.catalog.choose(random, state.words));
+        Object.assign(session, newPuzzle(state.words[index], index));
+        return publish(state, session);
+      });
+    },
+
     guess(context, payload = {}) {
       return serialize(context, async () => {
         const state = requireRound(context);
         const session = state.sessions.get(context.playerKey);
         if (!session) throw new Error("gotus_session_missing");
-        if (payload.puzzleIndex != null && payload.puzzleIndex !== 0) throw new Error("stale_puzzle");
+        if ((payload.puzzleIndex ?? 0) !== session.puzzleIndex) throw new Error("stale_puzzle");
         const requestId = String(payload.requestId || "");
         if (!requestId || requestId.length > 128) throw new Error("invalid_request_id");
         const word = normalizeGotusWord(payload.word);
@@ -167,11 +199,14 @@ export function createGotusService({ loadCatalog, loadProfile = async () => null
         if (!/^[A-Z]{6}$/.test(word)) return { ...snapshot(state, session), ok: false, error: "invalid_word" };
         if (!state.catalog.has(word)) return { ...snapshot(state, session), ok: false, error: "unknown_word" };
         if (session.attempts.some(attempt => attempt.word === word)) return { ...snapshot(state, session), ok: false, error: "duplicate_guess" };
-        const marks = evaluateGotusGuess(state.word, word);
+        const marks = evaluateGotusGuess(session.word, word);
         session.attempts.push({ word, marks });
         session.known = session.known.map((letter, index) => marks[index] === "correct" ? word[index] : letter);
-        session.phase = word === state.word ? "won" : session.attempts.length >= GOTUS_MAX_ATTEMPTS ? "lost" : "playing";
-        if (session.phase === "won") session.wonAt = now();
+        session.phase = word === session.word ? "won" : session.attempts.length >= GOTUS_MAX_ATTEMPTS ? "lost" : "playing";
+        if (session.phase === "won") {
+          session.wonAt = now();
+          session.wordsFound++;
+        }
         const receipt = { word, result: null };
         session.requests.set(requestId, receipt);
         await settleWin(state, session);

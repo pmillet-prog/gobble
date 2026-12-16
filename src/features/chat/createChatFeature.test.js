@@ -705,6 +705,54 @@ test("chat feature owns authenticated edit, reaction and delete commands", () =>
   scope.dispose();
 });
 
+test("long chat edits wait for confirmation and preserve rejected or newer drafts", () => {
+  for (const outcome of ["confirmed", "rejected", "typing", "reopened"]) {
+    const scope = createResourceScope("chat-long-edit");
+    try {
+      let handlers, acknowledge;
+      const toasts = [];
+      const original = { id: "own", installId: "7", text: "A".repeat(301) };
+      const correction = original.text + " corrigé 🐯";
+      const socket = {
+        connected: true,
+        bind(events) { handlers = events; return () => {}; },
+        emit(name, payload, callback) {
+          assert.equal(name, "chat:edit");
+          assert.equal(payload.text, correction);
+          acknowledge = callback;
+        },
+      };
+      const chat = createChatFeature({ scope, ports: { realtime: socket } }, { storage: createMemoryStorage() });
+      chat.configureCommands({
+        ensureAuthenticated: () => true,
+        installIdRef: { current: "7" },
+        isLoggedInRef: { current: true },
+        roomIdRef: { current: "room-test" },
+        showToast: text => toasts.push(text),
+      });
+      chat.start();
+      chat.patch({ rulesAccepted: true, messages: [original] });
+      chat.beginEditFromMessage(original);
+      chat.set("input", correction);
+      assert.equal(chat.submit(null), true);
+      assert.equal(chat.store.getState().input, correction);
+      if (outcome === "rejected") {
+        acknowledge({ ok: false, error: "chat_archive_unavailable" });
+        assert.match(toasts[0], /Modification non enregistrée/);
+      } else {
+        if (outcome === "typing") chat.set("input", correction + " !");
+        if (outcome === "reopened") chat.beginEditFromMessage({ ...original, text: correction });
+        handlers["chat:message_update"]({ message: { ...original, text: correction } });
+        acknowledge({ ok: true });
+      }
+      const state = chat.store.getState();
+      assert.equal(state.input, outcome === "confirmed" ? "" : outcome === "typing" ? correction + " !" : correction);
+      assert.equal(state.editTarget?.id, outcome === "confirmed" ? undefined : original.id);
+      assert.equal(state.messages[0].text, outcome === "rejected" ? original.text : correction);
+    } finally { scope.dispose(); }
+  }
+});
+
 test("chat feature delegates focus to the mounted presentation owner", () => {
   const scope = createResourceScope("chat-focus-owner-test");
   const chat = createChatFeature(

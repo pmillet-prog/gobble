@@ -11,7 +11,6 @@ import {
   normalizeDesktopColumnFractions,
   normalizeDesktopColumnOrder,
 } from "../app/adapters/desktopLayoutStorage.js";
-import { clampValue } from "../utils/numbers.js";
 
 export default function useDesktopLayoutController(
   appView,
@@ -24,7 +23,6 @@ export default function useDesktopLayoutController(
   desktopColumnResizeRef,
   desktopGridResizeMaxTrackWidthRef,
   desktopViewportResizeTimerRef,
-  hasDesktopResultsSummary,
   isLoggedIn,
   isMobileLayout,
   mainGridDesktopRef,
@@ -33,7 +31,6 @@ export default function useDesktopLayoutController(
   setDesktopColumnResizeActiveIndex,
   setDesktopGridMetrics,
   setDesktopMainGridHeight,
-  setDesktopResultsDrawerLayout,
   setDesktopViewportResizeInProgress,
   showHelp,
 ) {
@@ -263,98 +260,6 @@ export default function useDesktopLayoutController(
       if (observer) observer.disconnect();
     };
   }, [isMobileLayout, showHelp, connectionError, appView, phase, isLoggedIn]);
-
-  useLayoutEffect(() => {
-    if (!hasDesktopResultsSummary) {
-      setDesktopResultsDrawerLayout(null);
-      return;
-    }
-    if (typeof window === "undefined") return;
-
-    let rafId = null;
-    let observer = null;
-
-    const updateLayout = () => {
-      const host = mainGridDesktopRef.current;
-      const viewportHeight = Math.max(
-        0,
-        Math.round(window.innerHeight || document.documentElement?.clientHeight || 0)
-      );
-      const viewportWidth = Math.max(
-        0,
-        Math.round(window.innerWidth || document.documentElement?.clientWidth || 0)
-      );
-      if (viewportHeight <= 0 || viewportWidth <= 0) return;
-      if (!(host instanceof HTMLElement)) return;
-      const rect = host.getBoundingClientRect?.();
-      if (!rect || rect.width <= 0 || rect.height <= 0) return;
-
-      const gap = 8;
-      // The recap must stop above the results controls (including the timed
-      // wheel invitation), even when its wide drawer overlaps the words column.
-      const actions = host.querySelector('[data-results-actions]')?.getBoundingClientRect();
-      const zoneBottom = clampValue(actions?.height > 0 ? Math.min(rect.bottom, actions.top) : rect.bottom, 0, viewportHeight);
-      const bottomOffset = Math.max(gap, Math.round(viewportHeight - zoneBottom + gap));
-      const nextMaxWidth = clampValue(Math.round(rect.width * 0.52), 360, 820);
-      const rawCenterX = rect.left + rect.width / 2;
-      const clampedCenterX = clampValue(
-        Math.round(rawCenterX),
-        Math.round(nextMaxWidth / 2 + gap),
-        Math.round(viewportWidth - nextMaxWidth / 2 - gap)
-      );
-      const nextMaxHeight = Math.max(
-        220,
-        Math.min(
-          Math.round(rect.height * 0.74),
-          Math.max(220, Math.round(viewportHeight - bottomOffset - 44))
-        )
-      );
-      const next = {
-        bottom: bottomOffset,
-        centerX: clampedCenterX,
-        maxWidth: nextMaxWidth,
-        maxHeight: nextMaxHeight,
-      };
-      setDesktopResultsDrawerLayout((prev) => {
-        if (
-          prev &&
-          prev.bottom === next.bottom &&
-          prev.centerX === next.centerX &&
-          prev.maxWidth === next.maxWidth &&
-          prev.maxHeight === next.maxHeight
-        ) {
-          return prev;
-        }
-        return next;
-      });
-    };
-
-    const scheduleUpdate = () => {
-      if (rafId != null) window.cancelAnimationFrame(rafId);
-      rafId = window.requestAnimationFrame(() => {
-        rafId = null;
-        updateLayout();
-      });
-    };
-
-    scheduleUpdate();
-    window.addEventListener("resize", scheduleUpdate);
-    window.addEventListener("scroll", scheduleUpdate, true);
-    const observedHost = mainGridDesktopRef.current;
-    if (typeof ResizeObserver !== "undefined" && observedHost) {
-      observer = new ResizeObserver(() => scheduleUpdate());
-      observer.observe(observedHost);
-      const actions = observedHost.querySelector('[data-results-actions]');
-      if (actions) observer.observe(actions);
-    }
-
-    return () => {
-      if (rafId != null) window.cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", scheduleUpdate);
-      window.removeEventListener("scroll", scheduleUpdate, true);
-      if (observer) observer.disconnect();
-    };
-  }, [hasDesktopResultsSummary]);
 
   return { startDesktopColumnResize };
 }

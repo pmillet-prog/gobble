@@ -230,7 +230,7 @@ test("invalid, repeated and retried proposals never consume extra attempts or du
   assert.equal((await f.request("gotus:guess", { requestId: "extra", word: "BALLES" })).error, "gotus_finished");
 });
 
-test("six different wrong proposals end the single game, reveal the solution and award nothing", async () => {
+test("six different wrong proposals reveal the solution and award nothing", async () => {
   const f = await fixture();
   await f.request("gotus:start");
   let result;
@@ -240,6 +240,57 @@ test("six different wrong proposals end the single game, reveal the solution and
   assert.equal(result.solution, "BALLON");
   assert.equal(f.writes.length, 0);
   assert.equal((await f.request("gotus:start")).phase, "lost");
+  assert.equal(result.canAdvance, false, "the only word in this bank is exhausted");
+});
+
+test("players share a sequence, advance independently and keep all solved words through expiry", async () => {
+  const bank = createGotusCatalog({ wordLength: 6, accepted: WORDS, targets: ["BALLON", "BANANE", "CHAISE"] });
+  const f = await fixture({ loadCatalog: async () => bank, random: () => 0.99 });
+  const other = f.attach(8);
+  await f.request("gotus:start");
+  await other.request("gotus:start");
+  const next = puzzleIndex => f.request("gotus:next", { puzzleIndex });
+  assert.equal((await next(0)).error, "gotus_next_unavailable");
+  const first = { requestId: "win", word: "CHAISE", puzzleIndex: 0 };
+  assert.equal((await f.request("gotus:guess", first)).canAdvance, true);
+  const second = await next(0);
+  assert.equal(second.puzzleIndex, 1);
+  assert.equal(second.phase, "playing");
+  assert.equal(second.summary.wordsFound, 1);
+  assert.equal(second.summary.solution, undefined);
+  assert.equal(second.endsAt, f.round.endsAt);
+  assert.equal(second.remainingAttempts, 6);
+  assert.deepEqual(second.known, ["B", "", "", "", "", ""]);
+  assert.equal((await next(0)).error, "stale_puzzle");
+  assert.equal((await f.request("gotus:guess", first)).error, "stale_puzzle");
+  assert.equal((await f.request("gotus:guess", { requestId: "old", word: "BALLON" })).error, "stale_puzzle");
+  assert.equal((await other.request("gotus:start")).firstLetter, "C");
+  for (const [index, word] of WORDS.slice(1, 7).entries()) {
+    if (word !== "CHAISE") await other.request("gotus:guess", { requestId: String(index), word });
+  }
+  const loss = await other.request("gotus:guess", { requestId: "last", word: "BALLON" });
+  assert.equal(loss.phase, "lost");
+  assert.equal(loss.canAdvance, true);
+  const otherNext = await other.request("gotus:next", { puzzleIndex: 0 });
+  assert.equal(otherNext.wordsFound, 0);
+  assert.equal(otherNext.firstLetter, second.firstLetter);
+  const win = { requestId: "win", word: "BALLON", puzzleIndex: 1 };
+  for (let i = 0; i < 2; i++) assert.equal((await f.request("gotus:guess", win)).wordsFound, 2);
+  assert.deepEqual(f.writes.map(row => [row.roundId, row.puzzleIndex]), [["42", 0], ["42", 1]]);
+  assert.equal((await next(1)).canAdvance, false);
+  f.socket.emit("disconnect");
+  f.room.players.delete(f.socket.id);
+  const resumed = f.attach(7);
+  const restored = await resumed.request("gotus:start");
+  assert.equal(restored.wordsFound, 2);
+  assert.equal(restored.puzzleIndex, 2);
+  f.advanceTo(f.round.endsAt);
+  assert.equal((await resumed.request("gotus:next", { puzzleIndex: 2 })).error, "round_finished");
+  assert.deepEqual(getGotusResult(f.round, resumed.player), {
+    phase: "expired", won: false, solution: "BANANE", wordsFound: 2, puzzleIndex: 2, attemptsUsed: 0,
+  });
+  assert.equal(getGotusResult(f.round, other.player).solution, "BALLON");
+  assert.equal(f.writes.length, 2);
 });
 
 test("same user resumes the exact board after reconnect and cannot run it on two sockets", async () => {

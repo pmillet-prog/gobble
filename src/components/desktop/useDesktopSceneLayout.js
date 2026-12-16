@@ -71,7 +71,6 @@ export default function useDesktopSceneLayout({
   desktopColumnOrderSafe,
   desktopColumnStorageScope,
   desktopGridResizeMaxTrackWidth,
-  hasDesktopResultsSummary,
   installId,
   isLoggedIn,
   isMobileLayout,
@@ -86,7 +85,6 @@ export default function useDesktopSceneLayout({
   setDesktopColumnResizeActiveIndex,
   setDesktopGridMetrics,
   setDesktopMainGridHeight,
-  setDesktopResultsDrawerLayout,
   setDesktopViewportResizeInProgress,
   setGridWidth,
   setPlayColumnHeight,
@@ -509,7 +507,6 @@ export default function useDesktopSceneLayout({
     desktopColumnResizeRef,
     desktopGridResizeMaxTrackWidthRef,
     desktopViewportResizeTimerRef,
-    hasDesktopResultsSummary,
     isLoggedIn,
     isMobileLayout,
     mainGridDesktopRef,
@@ -518,7 +515,6 @@ export default function useDesktopSceneLayout({
     setDesktopColumnResizeActiveIndex,
     setDesktopGridMetrics,
     setDesktopMainGridHeight,
-    setDesktopResultsDrawerLayout,
     setDesktopViewportResizeInProgress,
     showHelp
   );

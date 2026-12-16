@@ -10,6 +10,7 @@ import { prepareVocabRoundProgress } from "../features/stats/prepareVocabRoundPr
 import { resolveTournamentFinaleGate } from "../features/celebration/tournamentFinaleGate.js";
 import { useFeatureRuntime } from "../app/react/useFeatureRuntime.js";
 import { RELEASE_SCOPE } from "../../shared/releaseScope.js";
+import { FINAL_ROUND_RESULTS_MS } from "../../shared/infortuneIntermission.js";
 
 export default function useRoundLifecycle(runtime) {
   const targetQuiz = useFeatureRuntime("targetQuiz");
@@ -38,7 +39,6 @@ export default function useRoundLifecycle(runtime) {
     ensureTournamentBaseline,
     fetchThemeProfileRef,
     fetchWeeklyStatsSnapshot,
-    FINAL_ROUND_RESULTS_SECONDS,
     gameplaySession,
     gameplaySessionIdRef,
     gameplaySessionTokenRef,
@@ -176,7 +176,7 @@ export default function useRoundLifecycle(runtime) {
       if (endBreakKind === "tournament_end") {
         finaleGateRef.current = resolveTournamentFinaleGate(finaleGateRef.current, {
           key: `${endedRoomId || ""}:${tournamentPayload?.id || ""}:${endedId || ""}`,
-          summaryAt, now: getNowServerMs(), delayMs: FINAL_ROUND_RESULTS_SECONDS * 1000,
+          summaryAt, now: getNowServerMs(), delayMs: FINAL_ROUND_RESULTS_MS,
         });
         setTournamentFinaleHoldUntil(finaleGateRef.current.at);
       } else {

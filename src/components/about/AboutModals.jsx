@@ -6,6 +6,7 @@ import PatchNotes20261123 from "./patchNotes/PatchNotes20261123.jsx";
 import MinorPatchNotes from "./patchNotes/MinorPatchNotes.jsx";
 import notesNovember16 from "../../../docs/patch-notes/2026-11-16-mineure.md?raw";
 import notesNovember29 from "../../../docs/patch-notes/2026-11-29-mineure.md?raw";
+import notesDecember16 from "../../../docs/patch-notes/2026-12-16-mineure.md?raw";
 import PatchNotes20261109Minor from "./patchNotes/PatchNotes20261109Minor.jsx";
 import PatchNotes20261107Major from "./patchNotes/PatchNotes20261107Major.jsx";
 import PatchNotes20261104Minor from "./patchNotes/PatchNotes20261104Minor.jsx";
@@ -298,6 +299,7 @@ export default function AboutModals({
               </button>
             </div>
             <div className="max-h-[68vh] overflow-y-auto px-4 py-4 text-[13px] leading-6 space-y-4">
+              <MinorPatchNotes notes={notesDecember16} menuDarkMode={menuDarkMode} />
               <MinorPatchNotes notes={notesNovember29} menuDarkMode={menuDarkMode} />
               <PatchNotes20261123 menuDarkMode={menuDarkMode} />
               <MinorPatchNotes notes={notesNovember16} menuDarkMode={menuDarkMode} />

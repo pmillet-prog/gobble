@@ -50,6 +50,14 @@
 @container (height <= 84px) {
   .mobile-target-hint-word { font-size: 20px; }
 }
+@container (height <= 56px) {
+  .mobile-target-hint-content { grid-template-rows: 32px 14px; padding: 3px 10px; gap: 2px; }
+  .mobile-target-hint-title { display: none; }
+}
+@container (height <= 38px) {
+  .mobile-target-hint-content { grid-template-rows: 32px; padding-block: 2px; }
+  .mobile-target-hint-meta { display: none; }
+}
 @container (width < 320px) {
   .mobile-target-hint-meta { font-size: 10px; }
 }

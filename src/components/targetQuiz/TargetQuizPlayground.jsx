@@ -128,9 +128,8 @@ export default function TargetQuizPlayground({
                   onClick={() => controller.answer(index)}
                   aria-label={`${String.fromCharCode(65 + index)} : ${choice}${isAnswer ? ", bonne réponse" : isWrong ? ", mauvaise réponse" : ""}`}
                 >
-                  <span className="target-quiz__letter">{String.fromCharCode(65 + index)}:</span>
+                  <span className="target-quiz__letter" aria-hidden="true">{isAnswer ? "✓" : isWrong ? "×" : String.fromCharCode(65 + index) + ":"}</span>
                   <span className="target-quiz__word">{choice}</span>
-                  {isAnswer || isWrong ? <span className="target-quiz__answer-icon" aria-hidden="true">{isAnswer ? "✓" : "×"}</span> : null}
                 </button>
               );
             })}

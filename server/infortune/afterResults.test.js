@@ -13,6 +13,12 @@ test('results get twenty seconds after the outro, even when calculation takes lo
   assert.equal(scheduleInfortuneAfterResults(policy, 2000, 1000, 0).openedAt, 22000);
   assert.equal(infortuneBreakDuration(45000, policy, 26000, 21000), 45000 + INFORTUNE_LEADER_WINDOW_MS);
 });
+test('only the final results get thirty seconds before the wheel finale intro', () => {
+  const finale = { enabled: true, finalRound: true };
+  assert.equal(scheduleInfortuneAfterResults(finale, 2000, 1000).openedAt, 37000);
+  assert.equal(scheduleInfortuneAfterResults(finale, 21000, 1000).openedAt, 51000);
+  assert.equal(scheduleInfortuneAfterResults(finale, 2000, 1000, 0).openedAt, 32000);
+});
 test('the server blocks early spins and shortens the break only after the result presentation', () => {
   let now = 1000;
   const policy = scheduleInfortuneAfterResults({ ...infortuneRoundPolicy({ enabled: true, round: 1, totalRounds: 5 }), optional: false }, now);

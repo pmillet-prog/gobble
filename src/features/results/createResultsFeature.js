@@ -5,7 +5,6 @@ export function createInitialResultsState() {
     analysis: null,
     receivedRound: null,
     definitionBlink: false,
-    desktopSummaryExpanded: false,
     dismissedTournamentFinaleKey: null,
     guidedStep: null,
     highlightPlayers: [],

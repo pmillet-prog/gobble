@@ -1,12 +1,17 @@
 import React from "react";
 import { ChalkboardRenderer } from "./chalkboardRenderer.js";
 
+const EMPTY = [];
+
 export default function useChalkboardRenderer({ canvasRef, scrollRef, snapshot, board, viewport, scale, worldHeight, editing, erasing, editor }) {
   const rendererRef = React.useRef(null);
   const drawRef = React.useRef(() => {});
   const [rendering, setRendering] = React.useState(false);
+  const vectors = snapshot.revision != null && !snapshot.strips;
+  const active = vectors || editing;
 
   React.useLayoutEffect(() => {
+    if (!active) return;
     let frame = 0;
     let paintFrame = 0;
     let disposed = false;
@@ -23,7 +28,7 @@ export default function useChalkboardRenderer({ canvasRef, scrollRef, snapshot, 
       });
     };
     let worker;
-    if (typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof FontFace !== "undefined") {
+    if (vectors && typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof FontFace !== "undefined") {
       try { worker = new Worker(new URL("./chalkboardRasterWorker.js", import.meta.url), { type: "module" }); } catch (_) { /* Canvas fallback. */ }
     }
     const renderer = new ChalkboardRenderer(canvasRef.current, { worker, onChange: schedule });
@@ -36,18 +41,20 @@ export default function useChalkboardRenderer({ canvasRef, scrollRef, snapshot, 
       renderer.destroy();
       rendererRef.current = null;
     };
-  }, [canvasRef]);
+  }, [canvasRef, active, vectors]);
 
   React.useLayoutEffect(() => {
     const renderer = rendererRef.current;
+    if (!renderer) return;
     renderer.asyncRaster?.setFonts(editor.loadedFonts);
     renderer.invalidateText();
-  }, [editor.fontsReady, editor.loadedFonts]);
+  }, [editor.fontsReady, editor.loadedFonts, active, vectors]);
 
   React.useLayoutEffect(() => {
     const renderer = rendererRef.current;
+    if (!renderer) return;
     const draw = () => {
-      renderer.setInterventions(snapshot.interventions, snapshot.revision, `${board}:${snapshot.weekId}`);
+      renderer.setInterventions(vectors ? snapshot.interventions : EMPTY, snapshot.revision, `${board}:${snapshot.weekId}`);
       renderer.renderWorldView({ width: viewport.width, height: worldHeight, scale,
         scrollLeft: scrollRef.current?.scrollLeft ?? viewport.scrollLeft,
         draftElements: editing ? editor.getRenderElements() : [],
@@ -63,9 +70,9 @@ export default function useChalkboardRenderer({ canvasRef, scrollRef, snapshot, 
       unsubscribe();
       document.fonts?.removeEventListener("loadingdone", fontsLoaded);
     };
-  }, [board, editing, erasing, editor.getRenderElements, editor.subscribeRender, editor.selectedTextId,
+  }, [board, active, vectors, editing, erasing, editor.getRenderElements, editor.subscribeRender, editor.selectedTextId,
     editor.fontsReady, editor.loadedFonts, scale, snapshot.interventions, snapshot.revision, snapshot.weekId,
     viewport.height, viewport.scrollLeft, viewport.width, worldHeight, scrollRef]);
 
-  return { rendererRef, rendering };
+  return { rendererRef, rendering: active && rendering };
 }

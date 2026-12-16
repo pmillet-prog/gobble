@@ -138,7 +138,10 @@ function MobileStandardPlaying(props) {
   const hideOcidVotePlaySurface = phase === "playing" && isOcidRound && !!ocidVote;
   const adaptiveRanking = mobileLayoutSizing.adaptiveRanking === true;
   const hasReservedFeed = adaptiveRanking || mobileLayoutSizing.targetHintHeight > 0;
-  const compactFeed = hasReservedFeed && mobileLayoutSizing.liveFeedHeight < 74;
+  const quizActive = targetWaitDevActive && targetMiniGameKind !== "gotus";
+  const shortQuiz = quizActive && mobileLayoutSizing.viewportHeight < 630;
+  const targetHintHeight = mobileLayoutSizing.targetHintHeight || Math.min(100, mobileLayoutSizing.rankingHeight || 100);
+  const compactFeed = quizActive || (hasReservedFeed && mobileLayoutSizing.liveFeedHeight < 74);
   const previewStats = React.useMemo(
     () => ({
       show: showPreviewStats,
@@ -283,7 +286,7 @@ function MobileStandardPlaying(props) {
             <MobileTargetHintPanel
               darkMode={darkMode}
               formatNumber={formatNumber}
-              height={mobileLayoutSizing.targetHintHeight || Math.min(100, mobileLayoutSizing.rankingHeight || 100)}
+              height={quizActive && solvedTargetWord ? (shortQuiz ? 38 : 56) : targetHintHeight}
               nextHintLabel={nextHintLabel}
               onOpenDefinition={onOpenDefinition}
               panelRef={mobileRankingRef}
@@ -323,7 +326,7 @@ function MobileStandardPlaying(props) {
               getTraceCellLabel={getTraceCellLabel}
               onRotateGrid={onRotateGrid}
               phase={phase}
-              previewBlockHeight={previewBlockHeight}
+              previewBlockHeight={quizActive ? 30 : previewBlockHeight}
               previewGapPx={previewGapPx}
               previewTileBaseStyle={previewTileBaseStyle}
               previewStats={previewStats}
@@ -332,7 +335,7 @@ function MobileStandardPlaying(props) {
           ) : null}
           {!hideOcidVotePlaySurface ? (
           <div className="flex-1 min-h-0 flex flex-col gap-1 overflow-hidden">
-            <div className="relative w-full shrink-0">
+            <div className={quizActive ? "relative w-full flex-1 min-h-0 overflow-hidden rounded-xl" : "relative w-full shrink-0"}>
             <MobileGrid
               board={boardForRender}
               BONUS_CLASSES={BONUS_CLASSES}
@@ -391,7 +394,7 @@ function MobileStandardPlaying(props) {
               ref={targetWaitDevActive ? onTargetWaitDevSideHostChange : null}
               data-target-quiz-surface={targetWaitDevActive ? "stats" : undefined}
               className={`rounded-xl border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 px-3 ${compactFeed ? "py-0.5" : "py-2"} shadow-sm flex-1 min-h-0 overflow-hidden box-border`}
-              style={hasReservedFeed ? { minHeight: mobileLayoutSizing.liveFeedMinHeight } : undefined}
+              style={quizActive ? { flex: "0 0 56px" } : hasReservedFeed ? { minHeight: mobileLayoutSizing.liveFeedMinHeight } : undefined}
             >
               {targetWaitDevActive ? targetMiniGameKind === "gotus" ? <GotusMobileProgress /> : <TargetQuizMobileStats /> : <LiveFeedSatellite
                 darkMode={darkMode}

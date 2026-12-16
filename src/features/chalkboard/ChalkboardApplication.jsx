@@ -2,6 +2,7 @@ import React from "react";
 import useMobileBackTarget from "../mobile/useMobileBackTarget.js";
 import useChalkboardUnseenRegions from "./useChalkboardUnseenRegions.js";
 import { CHALKBOARD_BOARD } from "../../../shared/chalkboardRules.js";
+import { chalkboardTextFits } from "../../../shared/chalkboardText.js";
 
 import {
   fetchChalkboard,
@@ -10,11 +11,12 @@ import {
 } from "./chalkboardApi.js";
 import { getElementBounds } from "./chalkboardModel.js";
 import useChalkboardRenderer from "./useChalkboardRenderer.js";
+import useChalkboardView from "./useChalkboardView.jsx";
 import useOverlayViewport from "../../hooks/useOverlayViewport.js";
 import useChalkboardViewport from "./useChalkboardViewport.js";
 import { getChalkboardPointer } from "./chalkboardCanvasWindow.js";
 import ChalkboardBackdrop from "./ChalkboardBackdrop.jsx";
-import ChalkboardControls from "./ChalkboardControls.jsx";
+import ChalkboardControls, { ChalkboardEditTabs } from "./ChalkboardControls.jsx";
 import ChalkboardExportButton from "./ChalkboardExportButton.jsx";
 import ChalkboardEraserCursor from "./ChalkboardEraserCursor.jsx";
 import ChalkboardScrollHints from "./ChalkboardScrollHints.jsx";
@@ -32,6 +34,7 @@ import ChalkboardLoadingIndicator from "./ChalkboardLoadingIndicator.jsx";
 import "./chalkboard.css";
 
 const board = CHALKBOARD_BOARD;
+const textOverflowMessage = "Ce texte dépasse du tableau. Élargis le bloc ou enlève des retours à la ligne.";
 const ChalkboardArchives = React.lazy(() => import("./ChalkboardArchives.jsx"));
 
 export default function ChalkboardApplication(props) {
@@ -51,6 +54,7 @@ function getErrorMessage(error) {
     return "Connecte-toi à ton compte pour valider une intervention.";
   }
   if (error?.message === "empty_intervention") return "Ton intervention est vide.";
+  if (error?.message === "text_out_of_bounds") return textOverflowMessage;
   if (error?.message === "drawing_limit") return "Le brouillon dépasse la limite de dessin. Annule les derniers gestes puis publie pour continuer. Ton brouillon est conservé.";
   if (error?.status === 413) return "Le dessin est trop volumineux pour être envoyé. Ton brouillon est conservé ; annule les derniers gestes puis réessaie.";
   if (error?.message === "moderation_forbidden") return "Accès de modération refusé.";
@@ -79,11 +83,15 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
   const canvasRef = React.useRef(null);
   const scrollRef = React.useRef(null);
   const snapshotRef = React.useRef(snapshot);
-  const editor = useChalkboardEditor();
+  const [fallback, setFallback] = React.useState(false);
+  const viewRef = React.useRef(true);
+  const editor = useChalkboardEditor(canPublish || (snapshot.revision != null && !snapshot.strips));
+  const textOverflow = React.useMemo(() => editor.elements.some(element =>
+    element.type === "text" && !chalkboardTextFits(element)), [editor.elements]);
   const draftWeekRef = React.useRef("");
   const { viewport, scale, worldWidth, worldHeight, onScroll } = useChalkboardViewport(scrollRef);
-  const interacting = editing && editor.tool !== "pan" && !busy && !maintenanceMode;
   const erasing = editing && editor.tool === "erase";
+  const interacting = editing && editor.tool !== "pan" && !busy && !maintenanceMode && !(erasing && snapshot.strips);
   const edgeScroll = useChalkboardEdgeScroll({ scrollRef, editor, scale, enabled: interacting });
   const { rendererRef, rendering } = useChalkboardRenderer({ canvasRef, scrollRef, snapshot, board, viewport, scale, worldHeight, editing, erasing, editor });
 
@@ -105,18 +113,29 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
   }, [maintenanceMode, editor.pointerCancel]);
 
   const loadBoard = React.useCallback(
-    async ({ quiet = false, signal, accessOnly = false } = {}) => {
+    async ({ quiet = false, signal, accessOnly = false, failedStrip = null } = {}) => {
       const maintenanceVersion = ++maintenanceVersionRef.current;
       if (!quiet) setLoading(true);
       try {
         const currentSnapshot = snapshotRef.current;
+        const requestView = viewRef.current;
+        const sameFormat = requestView === !!currentSnapshot.strips;
         const payload = accessOnly ? await fetchChalkboardAccess({ signal }) : await fetchChalkboard(board, {
-          revision: currentSnapshot.board === board && !currentSnapshot.needsSnapshotRefresh ? currentSnapshot.revision : null,
+          view: requestView,
+          revision: sameFormat && !failedStrip && currentSnapshot.board === board && !currentSnapshot.needsSnapshotRefresh ? currentSnapshot.revision : null,
           signal,
           weekId: currentSnapshot.board === board ? currentSnapshot.weekId : "",
         });
+        if (signal?.aborted || (!accessOnly && requestView !== viewRef.current)) return;
         if (maintenanceVersion === maintenanceVersionRef.current) setMaintenanceMode(false);
         if (accessOnly) return;
+        // A publish can retire a URL while it is loading. Try the updated
+        // manifest before asking the browser to rasterize the entire board.
+        if (failedStrip && payload.strips?.some(strip => strip.token === failedStrip)) {
+          setFallback(true);
+          return;
+        }
+        if (requestView && !payload.unchanged && !payload.strips) setFallback(true);
         setSnapshot((current) => {
           if (current.weekId > payload.weekId || (current.weekId === payload.weekId && current.revision > payload.revision)) return current;
           if (payload.unchanged) {
@@ -124,7 +143,8 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
             return { ...current, canModerate: !!payload.canModerate, canUndoDelete: !!payload.canUndoDelete };
           }
           if (
-            !current.needsSnapshotRefresh &&
+            !failedStrip && !current.needsSnapshotRefresh &&
+            !!current.strips === !!payload.strips &&
             current.revision === payload.revision &&
             current.weekId === payload.weekId &&
             current.canModerate === !!payload.canModerate &&
@@ -135,42 +155,50 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
           return {
             board: payload.board || board,
             interventions: Array.isArray(payload.interventions) ? payload.interventions : [],
+            strips: Array.isArray(payload.strips) ? payload.strips : null,
             revision: payload.revision,
             weekId: payload.weekId || "",
             canModerate: !!payload.canModerate,
             canUndoDelete: !!payload.canUndoDelete,
           };
         });
-        setNotice("");
+        if (!currentSnapshot.needsSnapshotRefresh && !failedStrip) setNotice("");
       } catch (error) {
         if (error?.message === "maintenance_mode" && maintenanceVersion === maintenanceVersionRef.current) setMaintenanceMode(true);
         if (error?.name !== "AbortError") setNotice(getErrorMessage(error));
       } finally {
-        if (!quiet) setLoading(false);
+        if (!quiet && !signal?.aborted) setLoading(false);
       }
     },
     [board]
   );
 
+  const view = useChalkboardView(snapshot.strips, viewport, failedStrip => {
+    if (viewRef.current) void loadBoard({ quiet: true, failedStrip });
+  });
   const moderation = useChalkboardModeration({
     board, interventions: snapshot.interventions, canModerate: snapshot.canModerate,
     canUndoDelete: snapshot.canUndoDelete, busy, setBusy, setNotice, reload: loadBoard, getErrorMessage,
   });
   const unreadRegions = useChalkboardUnseenRegions({
     accountId, snapshot, viewport,
-    enabled: !loading && !rendering && !editing && !moderation.mode && !maintenanceMode && !snapshot.needsSnapshotRefresh,
+    enabled: !loading && !view.pending && !rendering && !editing && !moderation.mode && !maintenanceMode && !snapshot.needsSnapshotRefresh,
   });
   useChalkboardPan(scrollRef, !interacting && !moderation.mode && !busy && !maintenanceMode);
 
-  React.useEffect(() => {
+  // Drawing and writing need only the published image and placement bounds.
+  // Keep the original geometry through any gesture that can affect old ink.
+  const requestView = !fallback && !moderation.mode && !erasing && !editor.elements.some(item => item.type === "erase");
+  React.useLayoutEffect(() => {
+    viewRef.current = requestView;
     const controller = new AbortController();
     void loadBoard({ signal: controller.signal });
     return () => controller.abort();
-  }, [loadBoard]);
+  }, [loadBoard, requestView]);
 
   React.useEffect(() => {
-    if (snapshot.needsSnapshotRefresh) void loadBoard({ quiet: true });
-  }, [snapshot.needsSnapshotRefresh, loadBoard]);
+    if (snapshot.needsSnapshotRefresh && !loading) void loadBoard({ quiet: true });
+  }, [snapshot.needsSnapshotRefresh, loadBoard, loading]);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -183,7 +211,7 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
     };
     const poll = async () => {
       if (!cancelled && document.visibilityState === "visible") {
-        await loadBoard({ quiet: true, signal: controller.signal, accessOnly: erasing }).catch(() => {});
+        await loadBoard({ quiet: true, signal: controller.signal, accessOnly: erasing && !snapshotRef.current.strips }).catch(() => {});
       }
       if (!cancelled) timer = window.setTimeout(poll, 10000);
     };
@@ -279,15 +307,21 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
 
   const chooseTool = (tool) => {
     if (busy || loading || maintenanceMode) return;
-    if (editing && editor.tool === tool) tool = "pan";
+    if (editing && editor.tool === tool) return;
     if (!editing) draftWeekRef.current = snapshot.weekId;
     moderation.close();
-    editor.cancelTextEntry();
+    if (editor.textEntry) editor.finishTextEntry({ switching: true });
     if (tool !== "text") editor.setSelectedTextId("");
     editor.setTool(tool);
     setNotice("");
-    if (tool !== "pan") setEditing(true);
+    setEditing(true);
     if (tool === "text") {
+      if (editor.resumeTextEntry(viewport)) return;
+      const lastText = editor.elements.findLast(item => item.type === "text");
+      if (lastText) {
+        editor.setSelectedTextId(lastText.id);
+        return;
+      }
       editor.beginTextEntry({
         worldX: (viewport.scrollLeft + viewport.width / 2) / scale,
         worldY: (viewport.scrollTop + Math.min(viewport.height, worldHeight) / 2) / scale,
@@ -317,13 +351,13 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
 
   const publish = async () => {
     const elements = editor.elements;
-    if (!elements?.length || busy || maintenanceMode || !canPublish) return;
+    if (!elements?.length || busy || maintenanceMode || !canPublish || textOverflow || editor.textEntry) return;
     setBusy(true);
     setNotice("Publication en cours…");
     try {
       const hasErasures = elements.some(element => element.type === "erase");
       const cleanup = hasErasures ? await collectChalkboardErasureCleanup(snapshot.interventions, elements, { loadedFonts: editor.loadedFonts }) : null;
-      const draft = !hasErasures && !rendererRef.current?.asyncRaster && rendererRef.current?.captureDraft(elements, editor.selectedTextId);
+      const draft = !snapshot.strips && !hasErasures && !rendererRef.current?.asyncRaster && rendererRef.current?.captureDraft(elements, editor.selectedTextId);
       const result = await publishChalkboardIntervention(board, {
         elements: cleanup?.draftEmpty ? elements.filter(element => element.type === "erase") : elements,
         ...(cleanup ? { removeIds: cleanup.removeIds } : {}),
@@ -337,7 +371,7 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
         weekId: result.weekId,
         // A gap means someone may have published between our last poll and
         // this acknowledgement, which contains only our own new contribution.
-        needsSnapshotRefresh: !result.interventions && (current.needsSnapshotRefresh || current.weekId !== result.weekId || result.revision !== current.revision + 1),
+        needsSnapshotRefresh: !result.interventions && (!!current.strips || current.needsSnapshotRefresh || current.weekId !== result.weekId || result.revision !== current.revision + 1),
         interventions: result.interventions || [...current.interventions, result.intervention].filter(Boolean),
       }));
       editor.reset();
@@ -367,15 +401,15 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
         <button type="button" className="chalkboard-back" onClick={close} disabled={busy} aria-label="Retour à l'accueil"><ChalkboardIcon name="back" /><span>Accueil</span></button>
         <div className="chalkboard-heading">
           <h1>Le grand tableau</h1>
-          <span>Anonyme · effacé chaque lundi</span>
+          <span>{editing ? "Brouillon en cours" : "Anonyme · effacé chaque lundi"}</span>
         </div>
-        <div className="chalkboard-admin-actions">
-          <button type="button" className="chalkboard-admin-button" onClick={onArchives} disabled={busy || editing} title={editing ? "Termine ton intervention pour consulter les archives" : "Voir les tableaux précédents"}>Archives</button>
+        {editing ? <ChalkboardEditTabs tool={editor.tool} onTool={chooseTool} busy={busy || loading || maintenanceMode} fontsReady={editor.fontsReady} /> : <div className="chalkboard-admin-actions">
+          <button type="button" className="chalkboard-admin-button" onClick={onArchives} disabled={busy} title="Voir les tableaux précédents">Archives</button>
           {snapshot.canModerate ? <>
           <ChalkboardExportButton disabled={busy || editing} onNotice={setNotice} />
-          {!editing && <button type="button" className="chalkboard-admin-button" aria-label={moderation.mode ? "Quitter la modération" : "Modérer le tableau"} aria-pressed={moderation.mode} onClick={moderation.toggle} disabled={busy}><ChalkboardIcon name="erase" /><span>{moderation.mode ? "Fin de modération" : "Modérer"}</span></button>}
+          <button type="button" className="chalkboard-admin-button" aria-label={moderation.mode ? "Quitter la modération" : "Modérer le tableau"} aria-pressed={moderation.mode} onClick={moderation.toggle} disabled={busy}><ChalkboardIcon name="erase" /><span>{moderation.mode ? "Fin de modération" : "Modérer"}</span></button>
           </> : null}
-        </div>
+        </div>}
       </header>
 
       <div className="chalkboard-frame">
@@ -389,28 +423,30 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
             "--chalkboard-viewport-height": `${viewport.height}px`,
           }}>
             <ChalkboardBackdrop />
-            <canvas ref={canvasRef} className="chalkboard-canvas" onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerLeave={moderation.clearHover} onPointerUp={handlePointerUp} onPointerCancel={handlePointerCancel} onLostPointerCapture={handlePointerCancel} />
+            {view.images}
+            <canvas ref={canvasRef} className="chalkboard-canvas" style={snapshot.strips && !editing ? { display: "none" } : undefined} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerLeave={moderation.clearHover} onPointerUp={handlePointerUp} onPointerCancel={handlePointerCancel} onLostPointerCapture={handlePointerCancel} />
             <div className="chalkboard-canvas-shell">
               <ChalkboardEraserCursor canvasRef={canvasRef} viewportRef={scrollRef} enabled={interacting && editor.tool === "erase"} size={editor.eraserSize} scale={scale} />
               {moderation.mode && <ChalkboardModerationPreview intervention={moderation.preview} viewport={viewport} scale={scale} />}
-              <ChalkboardLoadingIndicator pending={loading || rendering} />
+              <ChalkboardLoadingIndicator pending={loading || rendering || view.pending} />
               {!loading && !snapshot.interventions.length && !editing && !moderation.mode ? <div className="chalkboard-empty">
                 <span>À toi la craie !</span>
                 <p>Un bug à signaler, une idée pour le jeu, un dessin…</p>
-                <small>{canPublish ? "Choisis « Écrire » ou « Dessiner » dans les outils du tableau." : "Connecte-toi depuis l’accueil pour apporter ta contribution."}</small>
+                <small>{canPublish ? "Choisis « Nouvelle intervention » pour écrire ou dessiner." : "Connecte-toi depuis l’accueil pour apporter ta contribution."}</small>
               </div> : null}
             </div>
           </div>
         </section>
         <ChalkboardScrollHints scrollRef={scrollRef} enabled={!interacting && !moderation.mode && !loading && !maintenanceMode} viewport={viewport} worldWidth={worldWidth}
           unreadLeft={unreadRegions.left} unreadRight={unreadRegions.right} />
-        {notice ? <div className="chalkboard-notice" role="status">{notice}</div> : null}
+        {textOverflow || notice ? <div className="chalkboard-notice" role="status">{textOverflow ? textOverflowMessage : notice}</div> : null}
       </div>
 
       {moderation.mode
         ? <ChalkboardModerationControls moderation={moderation} canUndo={snapshot.canUndoDelete} busy={busy} />
         : editor.textEntry ? <ChalkboardTextComposer
         text={editor.textEntry.rawText}
+        textOverflow={textOverflow}
         font={editor.textEntry.font}
         color={editor.textEntry.color}
         fonts={editor.loadedFonts}
@@ -419,7 +455,7 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
         onChange={previewText}
         onFinish={editor.finishTextEntry}
         fontsReady={editor.fontsReady}
-      /> : <ChalkboardControls editor={editor} editing={editing} busy={busy || loading || maintenanceMode} canPublish={canPublish} onTool={chooseTool} onCancel={cancelEditing} onPublish={publish}
+      /> : <ChalkboardControls editor={editor} editing={editing} busy={busy || loading || maintenanceMode} canPublish={canPublish} textOverflow={textOverflow} onTool={chooseTool} onCancel={cancelEditing} onPublish={publish}
         onEditText={() => { const element = editor.elements.find(item => item.id === editor.selectedTextId); if (element) editor.beginTextEntry({ element, viewport, worldX: element.cx, worldY: element.cy }); }} />}
     </main>
     {maintenanceMode ? <ChalkboardMaintenanceDialog hasDraft={editor.hasDraft || !!editor.textEntry} onClose={close} /> : null}

@@ -19,7 +19,7 @@ import { LIVE_CONNECTION_INTERRUPTED_MESSAGE } from "../../network/liveSubmissio
 import AutoScaleInline from "../AutoScaleInline.jsx";
 import useTargetQuizTargetSource from "../targetQuiz/useTargetQuizTargetSource.js";
 import DesktopChatPanel from "../DesktopChatPanel.jsx";
-import DesktopResultsSummaryDrawer from "../DesktopResultsSummaryDrawer.jsx";
+import DesktopResultsPane from "../results/DesktopResultsPane.jsx";
 import DesktopResultsWordList from "../DesktopResultsWordList.jsx";
 import LiveFeedSatellite from "../../features/live/LiveFeedSatellite.jsx";
 import RankingWidgetMobile from "../RankingWidgetMobile.jsx";
@@ -113,8 +113,6 @@ export default function DesktopGameScene({ runtime }) {
     desktopMainGridHeight,
     desktopPlayersUiScale,
     desktopResponsiveColumnFractions,
-    desktopResultsDrawerLayout,
-    desktopResultsSummaryExpanded,
     desktopSideUiScale,
     desktopUiScale,
     desktopViewportResizeInProgress,
@@ -236,7 +234,6 @@ export default function DesktopGameScene({ runtime }) {
     setChatInput,
     setDailyActiveSlot,
     setDesktopGridStageNode,
-    setDesktopResultsSummaryExpanded,
     setDuelPopupState,
     setHoveredResultsNick,
     setIsSettingsOpen,
@@ -436,7 +433,7 @@ export default function DesktopGameScene({ runtime }) {
           <GameBalanceSlot kind="wallet" />
           <div className="desktop-game-brand flex min-w-0 items-center shrink-0">
             <div className="desktop-game-brand-title font-extrabold tracking-tight leading-none">GOBBLE</div>
-            <div className="desktop-game-brand-subtitle min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-gray-500 leading-none"><InfortuneScheduleLabel>Boggle en ligne</InfortuneScheduleLabel></div>
+            <div className="desktop-game-brand-subtitle min-w-0 overflow-hidden text-ellipsis whitespace-nowrap pr-px text-gray-500 leading-normal"><InfortuneScheduleLabel>Boggle en ligne</InfortuneScheduleLabel></div>
           </div>
 
           <div className="desktop-game-room-wrap flex min-w-0 items-center text-gray-700">
@@ -1334,7 +1331,16 @@ export default function DesktopGameScene({ runtime }) {
                   getNickClassName={getLiveNickClassName}
                 />
               </div>
-          ) : phase === "results" && ocidSummary ? (
+          ) : (
+          <DesktopResultsPane
+            key={roundId}
+            enabled={hasDesktopResultsSummary}
+            renderSummary={renderDesktopResultsDockPanel}
+            target={isTargetRound}
+            onShowWords={() => { if (!ocidSummary) setShowAllWords(false); }}
+            onClearAnalysis={handleDesktopWordAnalysisClear}
+          >
+          {phase === "results" && ocidSummary ? (
             <div className="flex flex-col flex-1 min-h-0 gap-3 overflow-y-auto pr-1">
               <div className={`rounded-xl border p-3 ${darkMode ? "bg-slate-900/80 border-slate-700" : "bg-amber-50 border-amber-200"}`}>
                 <div className="text-[11px] font-extrabold uppercase tracking-wide text-amber-700">
@@ -1399,11 +1405,11 @@ export default function DesktopGameScene({ runtime }) {
                 )}
               </div>
             </div>
-          ) : isTargetRound ? (
+          ) : isTargetRound && !hasDesktopResultsSummary ? (
             <div className="flex flex-col flex-1 min-h-0" />
           ) : (
             <div className="flex flex-col flex-1 min-h-0">
-                <div className="desktop-column-heading flex items-center justify-between mb-2 shrink-0">
+                <div className="desktop-column-heading desktop-words-heading flex items-center justify-between mb-2 shrink-0">
                   <div className="min-w-0">
                     <h2 className="desktop-column-title font-bold">Mots</h2>
                     <div className="desktop-column-title text-gray-500">
@@ -1475,6 +1481,8 @@ export default function DesktopGameScene({ runtime }) {
                 suppressWordListScores={suppressWordListScores}
               />
             </div>
+          )}
+          </DesktopResultsPane>
           )}
           </div>
           {isLoggedIn && appView === "live" && !standaloneTrainingSession ? (
@@ -1602,14 +1610,6 @@ export default function DesktopGameScene({ runtime }) {
             document.body
           )
         : null}
-      <DesktopResultsSummaryDrawer
-        darkMode={darkMode}
-        enabled={hasDesktopResultsSummary}
-        expanded={desktopResultsSummaryExpanded}
-        layout={desktopResultsDrawerLayout}
-        onToggleExpanded={() => setDesktopResultsSummaryExpanded((prev) => !prev)}
-        renderPanel={renderDesktopResultsDockPanel}
-      />
       {roundPreparationOverlay}
       {mobileRoundIntroOverlay}
       {chatOverlays}

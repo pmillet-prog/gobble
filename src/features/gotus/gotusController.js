@@ -19,7 +19,7 @@ const initialState = () => ({
   phase: "idle", firstLetter: "", known: Array(GOTUS_WORD_LENGTH).fill(""), attempts: [],
   ...createGotusInput(), revealed: GOTUS_WORD_LENGTH, remainingAttempts: GOTUS_MAX_ATTEMPTS,
   remainingSeconds: 0, endsAt: 0, canAnswer: false, error: "", solution: "", summary: null,
-  wordsFound: 0, progression: null,
+  puzzleIndex: 0, canAdvance: false, wordsFound: 0, progression: null,
 });
 
 // Owns the active puzzle and all of its timers/listeners. Live answers and rewards
@@ -71,8 +71,11 @@ export function createGotusController({
   const accept = (response, animate = false) => {
     if (!active || (response.roundId != null && String(response.roundId) !== String(roundId))) return;
     const attempts = Array.isArray(response.attempts) ? response.attempts : [];
-    if (!training && attempts.length < state.attempts.length) return;
+    const puzzleIndex = response.puzzleIndex ?? 0;
+    const samePuzzle = puzzleIndex === state.puzzleIndex;
+    if (!training && (puzzleIndex < state.puzzleIndex || (samePuzzle && attempts.length < state.attempts.length))) return;
     const snapshot = {
+      puzzleIndex, canAdvance: response.canAdvance === true,
       phase: response.phase || "playing", firstLetter: response.firstLetter || state.firstLetter,
       known: response.known || state.known, attempts, remainingAttempts: response.remainingAttempts ?? GOTUS_MAX_ATTEMPTS - attempts.length,
       endsAt: Number(response.endsAt) || deadline, remainingSeconds: training ? 0 : remainingSeconds(),
@@ -81,13 +84,13 @@ export function createGotusController({
       progression: response.progression || state.progression,
     };
     if (snapshot.endsAt) deadline = snapshot.endsAt;
-    const newer = attempts.length > state.attempts.length;
-    const sameRow = snapshot.firstLetter === state.firstLetter && attempts.length === state.attempts.length &&
+    const newer = samePuzzle && attempts.length > state.attempts.length;
+    const sameRow = samePuzzle && snapshot.firstLetter === state.firstLetter && attempts.length === state.attempts.length &&
       attempts.every((attempt, index) => attempt.word === state.attempts[index]?.word);
     authoritative = snapshot;
     // The private progress push and the ACK may describe the same accepted guess.
     // Preserve the in-flight reveal instead of replaying or skipping its letters.
-    if (state.phase === "revealing" && !newer && attempts.at(-1)?.word === state.attempts.at(-1)?.word) return;
+    if (state.phase === "revealing" && sameRow) return;
     if (newer && animate && visible) {
       if (revealTimer !== null) cancel(revealTimer);
       commit({ ...snapshot, ...createGotusInput(snapshot.firstLetter, snapshot.known), phase: "revealing", revealed: 0, canAnswer: false, error: "",
@@ -176,7 +179,8 @@ export function createGotusController({
   const onDisconnect = () => { clearTimers(); commit({ phase: "disconnected", canAnswer: false }); };
   const onProgress = response => {
     if (active && visible && String(response?.roundId) === String(roundId)) {
-      if (state.phase === "submitting" && response.attempts?.length > state.attempts.length && requestTimer !== null) {
+      if (requestTimer !== null && (response.puzzleIndex > state.puzzleIndex ||
+          (state.phase === "submitting" && response.attempts?.length > state.attempts.length))) {
         cancel(requestTimer); requestTimer = null;
       }
       accept(response, state.phase === "submitting");
@@ -238,13 +242,22 @@ export function createGotusController({
         }, true);
       } else {
         commit({ phase: "submitting", canAnswer: false, error: "" });
-        if (!send("gotus:guess", { requestId: `${roundId}:${getNow()}:${++requestSequence}`, puzzleIndex: 0, word }, response => accept(response, true))) {
+        if (!send("gotus:guess", { requestId: `${roundId}:${getNow()}:${++requestSequence}`, puzzleIndex: state.puzzleIndex, word }, response => accept(response, true))) {
           commit({ phase: "disconnected", canAnswer: false });
         }
       }
       return true;
     },
     retry: start,
+    nextWord() {
+      if (training || !active || !visible || !state.canAdvance || !["won", "lost"].includes(state.phase)) return;
+      if (deadline && getNow() >= deadline) { tick(); return; }
+      clearTimers();
+      commit({ phase: "loading", canAdvance: false, error: "" });
+      if (!send("gotus:next", { puzzleIndex: state.puzzleIndex }, response => accept(response))) {
+        commit({ phase: "disconnected", canAnswer: false });
+      }
+    },
     newRound() { if (training && active) void beginTraining(); },
     giveUp() {
       if (!training || !active || !authoritative || TERMINAL.has(state.phase)) return;

@@ -1,9 +1,12 @@
 import React from "react";
 import "./gotusResults.css";
 
-export default function GotusBonusBadge({ summary }) {
-  if (!summary || !(summary.won || Number(summary.wordsFound) > 0)) return null;
-  return <span className="gotus-bonus" title="Gotus : un mot trouvé" aria-label="Gotus : un mot trouvé">
-    <img src="/gotus/gotus-logo.webp" alt="" width="30" height="24" /><strong>+1 mot trouvé</strong>
+export default function GotusBonusBadge({ summary, recap = false }) {
+  const count = Number(summary?.wordsFound) || (summary?.won ? 1 : 0);
+  if (!recap && !count) return null;
+  const label = `Gotus, ${count} ${count > 1 ? "mots trouvés" : "mot trouvé"}`;
+  return <span className="gotus-bonus" role="img" title={label} aria-label={label}>
+    <img src="/gotus/gotus-logo.webp" alt="" width="30" height="24" />
+    {count > 0 && <strong>× {count}</strong>}
   </span>;
 }

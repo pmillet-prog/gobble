@@ -62,6 +62,15 @@ export function registerChalkboardRoutes({
 
   registerChalkboardArchiveRoutes({ router, repository: service.repository });
 
+  router.get("/api/chalkboard/view/:token", async (req, res) => {
+    const bytes = await service.views?.read(req.params.token);
+    if (blockDuringMaintenance(res)) return;
+    if (!bytes) return res.status(404).json({ ok: false, error: "view_unavailable" });
+    res.set("Content-Type", "image/webp");
+    res.set("Cache-Control", "private, max-age=3600, immutable");
+    return res.send(bytes);
+  });
+
   router.get("/api/chalkboard/:board", async (req, res) => {
     setJsonHeaders(res);
     const identity = await getRequestIdentity(req);
@@ -87,7 +96,8 @@ export function registerChalkboardRoutes({
         canUndoDelete,
       });
     }
-    return res.json({ ...snapshot, canModerate, canUndoDelete });
+    const data = req.query?.view === "1" && service.views ? service.views.describe(snapshot) : snapshot;
+    return res.json({ ...data, canModerate, canUndoDelete });
   });
 
   router.post("/api/chalkboard/:board/interventions", async (req, res) => {

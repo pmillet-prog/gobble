@@ -60,6 +60,43 @@ test("live reveal consumes one server batch and deduplicates its progress push a
   assert.equal(h.tasks.size, 0); assert.equal(h.intervals.size, 0); assert.equal(h.events.size, 0);
 });
 
+test("next word resets the board, ignores stale progress and uses the original deadline", () => {
+  const h = harness();
+  h.controller.activate({ deadline: 20000 });
+  h.sent[0].callback(snapshot());
+  h.controller.edit("BALLON"); h.controller.submit();
+  const win = snapshot(["BALLON"], "won", { solution: "BALLON", canAdvance: true });
+  h.sent.at(-1).callback(win);
+  h.controller.nextWord();
+  assert.equal(h.sent.length, 2, "wait for the reveal");
+  h.reveal();
+  h.controller.nextWord();
+  h.controller.nextWord();
+  assert.equal(h.sent.length, 3);
+  const next = h.sent.at(-1);
+  assert.equal(next.name, "gotus:next");
+  assert.equal(next.payload.puzzleIndex, 0);
+  const fresh = snapshot([], "playing", { puzzleIndex: 1, wordsFound: 1 });
+  h.events.get("gotus:progress")(fresh);
+  assert.equal(h.controller.getSnapshot().draft, "B");
+  assert.equal(h.controller.getSnapshot().remainingAttempts, 6);
+  assert.equal(h.controller.getSnapshot().solution, "");
+  h.controller.typeLetters("ANANE");
+  h.events.get("gotus:progress")(win);
+  next.callback(fresh);
+  assert.equal(h.controller.getSnapshot().draft, "BANANE");
+  assert.equal(h.controller.getSnapshot().wordsFound, 1);
+  h.controller.submit();
+  assert.equal(h.sent.at(-1).payload.puzzleIndex, 1);
+  h.sent.at(-1).callback(snapshot(["BANANE"], "won", { puzzleIndex: 1, wordsFound: 2, canAdvance: true }));
+  h.reveal();
+  h.advanceClock(20000);
+  h.controller.nextWord();
+  assert.equal(h.sent.length, 4);
+  assert.equal(h.controller.getSnapshot().wordsFound, 2);
+  h.controller.deactivate();
+});
+
 test("late ACK from the previous guess cannot rewind a newer submitted guess", () => {
   const h = harness(); h.controller.activate({ deadline: 20000 }); h.sent[0].callback(snapshot());
   h.controller.edit("BALLES"); h.controller.submit(); const old = h.sent.at(-1);

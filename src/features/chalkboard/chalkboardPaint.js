@@ -43,14 +43,17 @@ function isSegmentVisible(start, end, size, clipBounds) {
   );
 }
 
-export function drawChalkStroke(context, element, offsetX = 0, offsetY = 0, clipBounds = null, startPoint = 1) {
+export function drawChalkStroke(context, element, offsetX = 0, offsetY = 0, clipBounds = null, startPoint = 1, raster = null) {
   const points = Array.isArray(element.points) ? element.points : [];
   if (points.length < 2) return;
   const rgb = hexToRgb(element.color);
-  context.save();
-  context.translate(-offsetX, -offsetY);
-  context.lineCap = "round";
-  context.lineJoin = "round";
+  if (raster) raster.color(rgb);
+  else {
+    context.save();
+    context.translate(-offsetX, -offsetY);
+    context.lineCap = "round";
+    context.lineJoin = "round";
+  }
   for (let index = Math.max(1, startPoint); index < points.length; index += 1) {
     const start = points[index - 1];
     const end = points[index];
@@ -65,13 +68,16 @@ export function drawChalkStroke(context, element, offsetX = 0, offsetY = 0, clip
     const tangentX = dx / length;
     const tangentY = dy / length;
 
-    context.globalAlpha = 1;
-    context.strokeStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},0.30)`;
-    context.lineWidth = element.size * 0.72;
-    context.beginPath();
-    context.moveTo(start.x, start.y);
-    context.lineTo(end.x, end.y);
-    context.stroke();
+    if (raster) raster.segment(start.x - offsetX, start.y - offsetY, dx, dy, element.size * .36);
+    else {
+      context.globalAlpha = 1;
+      context.strokeStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},0.30)`;
+      context.lineWidth = element.size * 0.72;
+      context.beginPath();
+      context.moveTo(start.x, start.y);
+      context.lineTo(end.x, end.y);
+      context.stroke();
+    }
 
     const steps = Math.max(1, Math.ceil(length / 1.8));
     const particles = Math.max(14, Math.round(element.size * 2.6));
@@ -86,6 +92,10 @@ export function drawChalkStroke(context, element, offsetX = 0, offsetY = 0, clip
         const particleY = y + normalY * spread + tangentY * along;
         const radius = random() * 1.25 + 0.18;
         const alpha = 0.06 + random() * 0.24;
+        if (raster) {
+          raster.dot(particleX - offsetX, particleY - offsetY, radius, alpha);
+          continue;
+        }
         context.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha})`;
         context.beginPath();
         context.arc(particleX, particleY, radius, 0, Math.PI * 2);
@@ -100,7 +110,13 @@ export function drawChalkStroke(context, element, offsetX = 0, offsetY = 0, clip
       const y = start.y + dy * progress;
       const side = random() < 0.5 ? -1 : 1;
       const dustOffset = side * (element.size * 0.45 + random() * element.size * 1.1);
-      context.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${0.025 + random() * 0.09})`;
+      const alpha = 0.025 + random() * 0.09;
+      if (raster) {
+        raster.dot(x + normalX * dustOffset + (random() - .5) * 4 - offsetX,
+          y + normalY * dustOffset + (random() - .5) * 4 - offsetY, random() * .9 + .12, alpha);
+        continue;
+      }
+      context.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha})`;
       context.beginPath();
       context.arc(
         x + normalX * dustOffset + (random() - 0.5) * 4,
@@ -112,7 +128,7 @@ export function drawChalkStroke(context, element, offsetX = 0, offsetY = 0, clip
       context.fill();
     }
   }
-  context.restore();
+  if (!raster) context.restore();
 }
 
 function drawChalkText(context, element, offsetX = 0, offsetY = 0, fontFallback) {

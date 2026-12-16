@@ -2,11 +2,12 @@ import React from "react";
 import { fetchChalkboardFonts } from "./chalkboardApi.js";
 import { loadChalkboardFont } from "./chalkboardFonts.js";
 
-export default function useChalkboardFonts() {
+export default function useChalkboardFonts(enabled = true) {
   const [fonts, setFonts] = React.useState([]);
   const [error, setError] = React.useState(false);
   const [attempt, setAttempt] = React.useState(0);
   React.useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     setError(false);
     const load = async () => {
@@ -22,7 +23,7 @@ export default function useChalkboardFonts() {
     };
     void load();
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, enabled]);
   const retry = React.useCallback(() => setAttempt(value => value + 1), []);
   return { fonts, ready: fonts.length > 0, error, retry };
 }

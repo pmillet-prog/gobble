@@ -13,6 +13,7 @@ import {
 import useChalkboardFonts from "./useChalkboardFonts.js";
 import useChalkboardTextEntry from "./useChalkboardTextEntry.js";
 import { resizeChalkboardTextWidth } from "./chalkboardTextDraft.js";
+import { chalkboardTextFits, fitChalkboardText } from "../../../shared/chalkboardText.js";
 import { CHALKBOARD_ERASER } from "../../../shared/chalkboardErasure.js";
 import { appendEraserGesture, createEraserGesture } from "./chalkboardEraserGesture.js";
 
@@ -30,17 +31,15 @@ function normalizeTextGeometry(element) {
   let angle = element.angle % (Math.PI * 2);
   if (angle > Math.PI) angle -= Math.PI * 2;
   if (angle < -Math.PI) angle += Math.PI * 2;
-  return {
+  return fitChalkboardText({
     ...element,
-    cx: roundCoordinate(element.cx, CHALKBOARD_WORLD.width),
-    cy: roundCoordinate(element.cy, CHALKBOARD_WORLD.height),
     width: Math.round(clamp(element.width, 18, 1600) * 10) / 10,
     scale: Math.round(clamp(element.scale, 0.3, 4) * 1000) / 1000,
     angle: Math.round(angle * 10000) / 10000,
-  };
+  });
 }
 
-export default function useChalkboardEditor() {
+export default function useChalkboardEditor(loadFonts = true) {
   const [tool, setTool] = React.useState("chalk");
   const [color, setColor] = React.useState(CHALKBOARD_PALETTE[0]);
   const [size, setSize] = React.useState(11);
@@ -49,7 +48,7 @@ export default function useChalkboardEditor() {
   const [historyCount, setHistoryCount] = React.useState(0);
   const [limitReached, setLimitReached] = React.useState(false);
   const [selectedTextId, setSelectedTextId] = React.useState("");
-  const fontCatalog = useChalkboardFonts();
+  const fontCatalog = useChalkboardFonts(loadFonts);
   const historyRef = React.useRef([]);
   const renderListenersRef = React.useRef(new Set());
   const elementsRef = React.useRef(elements);
@@ -276,6 +275,8 @@ export default function useChalkboardEditor() {
         next[index] = resizeChalkboardTextWidth(active.original, { x: worldX, y: worldY });
       }
       next[index] = normalizeTextGeometry(next[index]);
+      // Stop at the last valid preview if a resize creates too many lines.
+      if (!chalkboardTextFits(next[index]) && chalkboardTextFits(active.original)) return;
       renderElementsRef.current = next;
       requestRender();
     },
@@ -325,6 +326,7 @@ export default function useChalkboardEditor() {
 
   return {
     beginTextEntry,
+    resumeTextEntry: composition.resume,
     cancelTextEntry,
     color,
     elements,

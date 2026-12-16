@@ -27,7 +27,7 @@ async function fixture(t) {
   return { db, repository, achievements, win };
 }
 
-test("only confirmed live wins count, once per account and room round", async t => {
+test("only confirmed live wins count, once per account and puzzle in a room round", async t => {
   const f = await fixture(t);
   assert.equal((await f.win(1)).recorded, true);
   assert.equal((await f.win(1)).duplicate, true);
@@ -43,6 +43,20 @@ test("only confirmed live wins count, once per account and room round", async t 
   assert.equal((await f.db.get("SELECT COUNT(*) AS n FROM gotus_wins")).n, 3);
   assert.equal((await f.db.get("SELECT COUNT(*) AS n FROM gobblar_ledger")).n, 0);
   assert.equal((await f.achievements.snapshot(1)).counts.gotus_100, 0);
+});
+
+test("wins in one round count separately for boards, milestones and trophies, with one receipt per puzzle", async t => {
+  const f = await fixture(t);
+  for (let i = 1; i < 100; i++) await f.win(i);
+  assert.equal((await f.win(99, { puzzleIndex: 0 })).duplicate, true);
+  const hundredth = await f.win(99, { puzzleIndex: 1 });
+  assert.equal(hundredth.progression.reward.amount, 500);
+  assert.equal(hundredth.achievementAwards[0].roundId, "round-99");
+  assert.equal((await f.win(99, { puzzleIndex: 1 })).duplicate, true);
+  const result = await f.repository.boards({ weekStartTs: WEEK, nextResetTs: END, topN: 5 });
+  assert.equal(result.boards.gotusWins[0].wins, 100);
+  assert.equal(result.allTimeBoards.gotusWins[0].wins, 100);
+  assert.equal((await f.db.get("SELECT balance FROM gobblar_profiles WHERE installId='1'")).balance, 5000);
 });
 
 test("each tenth live word awards exactly 500 gobblars with a replayable receipt", async t => {

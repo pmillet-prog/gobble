@@ -38,8 +38,9 @@ export async function fetchChalkboardArchives({ before, signal } = {}) {
   return payload;
 }
 
-export async function fetchChalkboard(board, { revision, signal, weekId } = {}) {
+export async function fetchChalkboard(board, { revision, signal, weekId, view = false } = {}) {
   const query = new URLSearchParams();
+  if (view) query.set("view", "1");
   if (Number.isFinite(revision)) query.set("revision", String(revision));
   if (weekId) query.set("weekId", weekId);
   const suffix = query.size ? `?${query.toString()}` : "";

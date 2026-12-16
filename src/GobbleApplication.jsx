@@ -443,7 +443,6 @@ const DEFAULT_DURATION = 120;
 const COUNTDOWN = 0;
 const TOURNAMENT_TOTAL_ROUNDS = 5;
 const TOURNAMENT_POINTS = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
-const FINAL_ROUND_RESULTS_SECONDS = 20;
 const TRANSIENT_HOME_CONNECTION_ERRORS = new Set([
   "Connexion au serveur impossible",
   "Impossible de joindre le serveur",
@@ -1663,7 +1662,6 @@ export default function GobbleApplication() {
         setDesktopColumnResizeActiveIndex: "desktopColumnResizeActiveIndex",
         setDesktopGridMetrics: "desktopGridMetrics",
         setDesktopMainGridHeight: "desktopMainGridHeight",
-        setDesktopResultsDrawerLayout: "desktopResultsDrawerLayout",
         setDesktopViewportResizeInProgress: "desktopViewportResizeInProgress",
         setGridWidth: "gridWidth",
         setPlayColumnHeight: "playColumnHeight",
@@ -1714,7 +1712,6 @@ export default function GobbleApplication() {
     () =>
       bindFeatureStateSetters(resultsFeature, {
         setAnalysis: "analysis",
-        setDesktopResultsSummaryExpanded: "desktopSummaryExpanded",
         setDismissedTournamentFinaleKey: "dismissedTournamentFinaleKey",
         setHighlightPlayers: "highlightPlayers",
         setHoveredResultsNick: "hoveredNick",
@@ -1752,7 +1749,6 @@ export default function GobbleApplication() {
     desktopColumnResizeActiveIndex,
     desktopGridMetrics,
     desktopMainGridHeight,
-    desktopResultsDrawerLayout,
     desktopViewportResizeInProgress,
     gridWidth,
     installMessage,
@@ -1774,7 +1770,6 @@ export default function GobbleApplication() {
     setDesktopColumnResizeActiveIndex,
     setDesktopGridMetrics,
     setDesktopMainGridHeight,
-    setDesktopResultsDrawerLayout,
     setDesktopViewportResizeInProgress,
     setGridWidth,
     setInstallMessage,
@@ -1848,7 +1843,6 @@ export default function GobbleApplication() {
   } = ocidActions;
   const {
     analysis,
-    desktopSummaryExpanded: desktopResultsSummaryExpanded,
     dismissedTournamentFinaleKey,
     highlightPlayers,
     hoveredNick: hoveredResultsNick,
@@ -1858,7 +1852,6 @@ export default function GobbleApplication() {
   } = resultsState;
   const {
     setAnalysis,
-    setDesktopResultsSummaryExpanded,
     setDismissedTournamentFinaleKey,
     setHighlightPlayers,
     setHoveredResultsNick,
@@ -4140,7 +4133,6 @@ export default function GobbleApplication() {
     ensureTournamentBaseline,
     fetchThemeProfileRef,
     fetchWeeklyStatsSnapshot,
-    FINAL_ROUND_RESULTS_SECONDS,
     gameplaySession: gameplaySessionFeature,
     gameplaySessionIdRef: gameplaySessionFeature.refs.sessionId,
     getNowServerMs,
@@ -8209,11 +8201,6 @@ function handleTouchEnd() {
     setResultsSlidePhase("idle");
     resultsDraggingRef.current = false;
   }, [phase]);
-  useEffect(() => {
-    if (phase === "results" && !isMobileLayout) {
-      setDesktopResultsSummaryExpanded(false);
-    }
-  }, [phase, isMobileLayout]);
   const isTargetRound =
     specialRound?.type === "target_long" ||
     specialRound?.type === "target_score" ||
@@ -13071,7 +13058,6 @@ function handleTouchEnd() {
               desktopColumnOrderSafe,
               desktopColumnStorageScope,
               desktopGridResizeMaxTrackWidth: desktopGridTrackWidthLimitPx,
-              hasDesktopResultsSummary,
               installId,
               isLoggedIn,
               isMobileLayout,
@@ -13086,7 +13072,6 @@ function handleTouchEnd() {
               setDesktopColumnResizeActiveIndex,
               setDesktopGridMetrics,
               setDesktopMainGridHeight,
-              setDesktopResultsDrawerLayout,
               setDesktopViewportResizeInProgress,
               setGridWidth,
               setPlayColumnHeight,
@@ -13095,8 +13080,6 @@ function handleTouchEnd() {
             desktopMainGridHeight,
             desktopPlayersUiScale,
             desktopResponsiveColumnFractions,
-            desktopResultsDrawerLayout,
-            desktopResultsSummaryExpanded,
             desktopSideUiScale,
             desktopUiScale,
             desktopViewportResizeInProgress,
@@ -13219,7 +13202,6 @@ function handleTouchEnd() {
             setChatInput,
             setDailyActiveSlot,
             setDesktopGridStageNode,
-            setDesktopResultsSummaryExpanded,
             setDuelPopupState,
             setHoveredResultsNick,
             setIsSettingsOpen,

@@ -1,5 +1,6 @@
 // Keep the existing URL usable while exposing one shared board.
 export const CHALKBOARD_BOARD = "free";
+export const CHALKBOARD_WORLD = Object.freeze({ width: 24000, height: 1000 });
 export const CHALKBOARD_TEXT_FONTS = Object.freeze(["chalk", "white-chalk"]);
 export const DEFAULT_CHALKBOARD_TEXT_FONT = "chalk";
 

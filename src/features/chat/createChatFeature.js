@@ -536,7 +536,10 @@ export function createChatFeature(context, options = {}) {
     );
     const updatedId =
       typeof updatedMessage.id === "string" ? updatedMessage.id.trim() : "";
-    if (updatedId && feature.store.getState().editTarget?.id === updatedId) {
+    // The broadcast can arrive before the acknowledgement. Keep a live draft
+    // attached to its message until the author receives confirmation.
+    const state = feature.store.getState();
+    if (updatedId && state.editTarget?.id === updatedId && !state.input) {
       feature.set("editTarget", null);
     }
   }
@@ -895,6 +898,10 @@ export function createChatFeature(context, options = {}) {
           );
         } else if (response?.error === "empty_nick") {
           commandConfig.setConnectionError?.("Choisis un pseudo pour discuter.");
+        } else if (editMessageId) {
+          commandConfig.showToast?.(response?.error === "message_not_found"
+            ? "Ce message n’est plus disponible."
+            : "Modification non enregistrée. Réessaie dans un instant.");
         } else {
           commandConfig.setConnectionError?.("Message non envoyé");
         }
@@ -902,8 +909,8 @@ export function createChatFeature(context, options = {}) {
       }
       commandConfig.setConnectionError?.("");
       const currentState = feature.store.getState();
-      if (editMessageId && currentState.editTarget?.id === editMessageId) {
-        feature.set("editTarget", null);
+      if (editMessageId && currentState.editTarget === activeEdit && currentState.input === state.input) {
+        feature.patch({ editTarget: null, ...(!forcedText ? { input: "" } : {}) });
       }
       if (
         replyTargetIdAtSend &&
@@ -914,7 +921,7 @@ export function createChatFeature(context, options = {}) {
     });
 
     if (!editMessageId) pushHistory(text);
-    if (!forcedText) feature.set("input", "");
+    if (!editMessageId && !forcedText) feature.set("input", "");
     return true;
   }
 

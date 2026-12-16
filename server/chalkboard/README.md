@@ -11,6 +11,13 @@ Tous les joueurs authentifiés peuvent publier et gommer leurs propres
 contributions. La suppression de modération, son annulation, l'audit et les
 envois manuels de PNG sont réservés aux comptes autorisés côté serveur.
 
+En consultation, `GET /api/chalkboard/free?view=1` retourne les limites des
+interventions, les indicateurs de propriété et les références des bandes WebP.
+Le navigateur charge les bandes visibles et leurs voisines. Un worker prépare
+les bandes modifiées après chaque écriture et les garde en mémoire sous forme
+compressée. Les masques sont appliqués séparément à chaque intervention.
+La gomme, la modération et le rendu de secours utilisent les tracés d'origine.
+
 Le lundi à 00 h, heure de Paris (vérification toutes les 60 secondes), la remise
 à zéro et l'archivage du tableau précédent sont enregistrés dans une transaction.
 Au démarrage, le même contrôle rattrape un lundi passé pendant une interruption.
@@ -21,6 +28,8 @@ Un worker séparé génère ensuite le PNG complet de 24 000 × 1 000 pixels dan
 les tracés/masks le même code de dessin que le client. L'image est enregistrée
 avant la tentative d'envoi. L'archive et les tentatives en attente survivent aux
 redémarrages ; un échec est réessayé avec un délai croissant jusqu'à une heure.
+Le délai de cinq minutes de l'export PNG repart à la fin du rendu de chaque bande.
+Si le rendu se bloque, la tentative suivante reprend le tableau enregistré.
 Le bouton admin « Envoyer le PNG » copie la révision publiée au moment du clic,
 sans effacer le tableau ni inclure un brouillon. Les routes contrôlent les droits
 du compte côté serveur et limitent les demandes manuelles à une toutes les 30 s.
@@ -150,6 +159,10 @@ node server/scripts/benchmark-chalkboard-sponge.mjs
 Le benchmark compare la recomposition des contributions à chaque mouvement avec
 l'effacement incrémental sur des tuiles pré-calculées, sur le même tableau dense
 et avec un vrai moteur Canvas. Il n'ouvre aucun port et n'envoie aucun e-mail.
+
+`node server/scripts/benchmark-chalkboard-views.mjs` mesure le rendu des grains,
+la génération de deux PNG sur des tableaux synthétiques et la lecture des deux
+premières bandes avec et sans cache. La livraison du mail est simulée.
 Les tests SMTP utilisent un transport local en mémoire. Un benchmark Skia local
 ne remplace pas une mesure dans le navigateur et sur un téléphone.
 

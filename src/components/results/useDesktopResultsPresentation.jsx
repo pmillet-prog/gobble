@@ -822,10 +822,10 @@ export default function useDesktopResultsPresentation(runtime) {
           : null;
       return (
         <div className={`rounded-2xl border p-3 shadow-lg ${panelClass}`}>
-          <div className="text-center text-[11px] uppercase tracking-[0.2em] font-extrabold mb-1">
+          {isMobileLayout && <div className="text-center text-[11px] uppercase tracking-[0.2em] font-extrabold mb-1">
             Bilan cible
-          </div>
-          <div className="text-center text-xl sm:text-2xl font-black tracking-tight">{word}</div>
+          </div>}
+          <div className="results-target-word text-center text-xl sm:text-2xl font-black tracking-tight">{word}</div>
           <div className={`text-center text-xs font-semibold mt-1 ${mutedClass}`}>
             {wordLength ? `${wordLength} lettres` : "Longueur inconnue"}
             {Number.isFinite(targetScore) ? ` · ${formatNumber(targetScore)} pts` : ""}
@@ -895,9 +895,9 @@ export default function useDesktopResultsPresentation(runtime) {
 
     return (
       <div className={`rounded-2xl border p-3 shadow-lg space-y-2 ${panelClass}`}>
-        <div className="text-center text-[11px] uppercase tracking-[0.2em] font-extrabold">
+        {isMobileLayout && <div className="text-center text-[11px] uppercase tracking-[0.2em] font-extrabold">
           Bilan manche
-        </div>
+        </div>}
         <div
           className={`rounded-lg border px-2 py-1 ${
             darkMode
@@ -905,7 +905,7 @@ export default function useDesktopResultsPresentation(runtime) {
               : "bg-slate-50 border-slate-200 text-slate-800"
           }`}
         >
-          <div className="text-center text-lg font-black tabular-nums leading-none">
+          <div className="results-team-score text-center text-lg font-black tabular-nums leading-none">
             <span className={`${roundRedDeltaClass} text-[11px] align-middle`}>+{roundRedDelta}</span>{" "}
             <span className="text-red-500">🔴 {duelRedScore}</span>{" "}
             <span className="opacity-55 text-sm align-middle">VS</span>{" "}
@@ -933,7 +933,7 @@ export default function useDesktopResultsPresentation(runtime) {
               if (!isMobileLayout) clearResultsWordAnalysis();
             }}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="results-word-row flex items-center justify-between gap-3">
               <span className={`text-[11px] font-semibold ${mutedClass}`}>Meilleur mot</span>
               <span className="flex items-center gap-1.5 text-right flex-wrap justify-end">
                 <button
@@ -1010,7 +1010,7 @@ export default function useDesktopResultsPresentation(runtime) {
               if (!isMobileLayout) clearResultsWordAnalysis();
             }}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="results-word-row flex items-center justify-between gap-3">
               <span className={`text-[11px] font-semibold ${mutedClass}`}>Mot le plus long</span>
               <span className="flex items-center gap-1.5 text-right flex-wrap justify-end">
                 <button

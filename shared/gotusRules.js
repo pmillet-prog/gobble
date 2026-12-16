@@ -32,7 +32,8 @@ export function normalizeGotusSummary(value = {}) {
   return {
     phase,
     won,
-    wordsFound: won ? 1 : 0,
+    puzzleIndex: Number.isSafeInteger(value.puzzleIndex) && value.puzzleIndex >= 0 ? value.puzzleIndex : 0,
+    wordsFound: Math.max(won ? 1 : 0, Number.isSafeInteger(value.wordsFound) ? value.wordsFound : 0),
     attemptsUsed: Math.min(GOTUS_MAX_ATTEMPTS, Math.max(0, Math.trunc(Number(value.attemptsUsed) || 0))),
     ...(["won", "lost", "expired"].includes(phase) && /^[A-Z]{6}$/.test(solution) ? { solution } : {}),
   };

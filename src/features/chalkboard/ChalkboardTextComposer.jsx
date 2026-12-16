@@ -5,7 +5,8 @@ import { DEFAULT_CHALKBOARD_TEXT_COLOR } from "../../../shared/chalkboardText.js
 
 const fontLabel = font => font.replace(/-/g, " ").replace(/\b\w/g, letter => letter.toUpperCase());
 
-export default function ChalkboardTextComposer({ text, font, color = DEFAULT_CHALKBOARD_TEXT_COLOR, fonts = [], fontsReady, onChange, onStyleChange, onFinish, onCancel }) {
+export default function ChalkboardTextComposer({ text, textOverflow, font, color = DEFAULT_CHALKBOARD_TEXT_COLOR, fonts = [], fontsReady, onChange, onStyleChange, onFinish, onCancel }) {
+  const canFinish = !!text.trim() && fontsReady && !textOverflow;
   const inputRef = React.useRef(null);
   React.useLayoutEffect(() => {
     const input = inputRef.current;
@@ -13,7 +14,7 @@ export default function ChalkboardTextComposer({ text, font, color = DEFAULT_CHA
   }, []);
   return <form className="chalkboard-composer" aria-label="Écrire sur le tableau" onSubmit={event => {
     event.preventDefault();
-    if (text.trim() && fontsReady) { inputRef.current?.blur(); onFinish(); }
+    if (canFinish) { inputRef.current?.blur(); onFinish(); }
   }}>
     <label className="chalkboard-message-label" htmlFor="chalkboard-message">Ton message · aperçu en direct sur le tableau</label>
     <div className="chalkboard-text-style">
@@ -34,12 +35,9 @@ export default function ChalkboardTextComposer({ text, font, color = DEFAULT_CHA
         placeholder="À toi la craie…" value={text} onChange={event => onChange(event.target.value)} />
       <div className="chalkboard-composer-actions">
         <button type="button" onClick={onCancel}>Annuler</button>
-        <button type="submit" className="chalkboard-place" disabled={!text.trim() || !fontsReady}><ChalkboardIcon name="check" />Terminer</button>
+        <button type="submit" className="chalkboard-place" disabled={!canFinish}><ChalkboardIcon name="check" />Placer le texte</button>
       </div>
     </div>
-    <p className="chalkboard-composer-hint">
-      <span className="chalkboard-composer-preview-hint">Déplace le texte et utilise les poignées : ↻ rotation, ↘ taille, ↔ largeur. Publie ensuite quand c’est prêt.</span>
-      <span className="chalkboard-composer-focus-hint">Termine ta saisie, puis place ton texte sur le tableau avant de le publier.</span>
-    </p>
+    <p className="chalkboard-composer-hint">Tu peux passer à Dessiner et revenir à ton texte à tout moment. Tout reste dans le même brouillon.</p>
   </form>;
 }

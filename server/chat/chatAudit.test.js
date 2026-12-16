@@ -175,7 +175,7 @@ test("invalid/foreign/system mutations create no archive entries", async () => {
   assert.equal((await commands.edit(room, { messageId: "m1", installId: "8", text: "attack" })).error, "forbidden");
   assert.equal((await commands.delete(room, { messageId: "system", installId: "7" })).error, "message_not_found");
   assert.equal((await commands.delete(room, { messageId: 12, installId: "7" })).error, "invalid_message_id");
-  assert.equal((await commands.edit(room, { messageId: "m1", installId: "7", text: "x".repeat(301) })).error, "text_too_long");
+  assert.equal((await commands.edit(room, { messageId: "m1", installId: "7", text: "  " })).error, "empty_text");
   assert.equal(writes, 0);
 });
 
@@ -260,4 +260,15 @@ test("socket send archives authenticated identity even without an acknowledgemen
   await handlers["chat:send"]("x".repeat(301), response => { result = response; });
   assert.equal(result.ok, true);
   assert.equal((await repository.list({ roomId })).entries[0].text.length, 301);
+  const correction = "x".repeat(301) + " corrigé 🐯 secret";
+  await handlers["chat:edit"]({ messageId: "socket-message", text: correction }, response => { result = response; });
+  assert.equal(result.ok, true);
+  const filtered = correction.replace("secret", "******");
+  assert.equal(room.chatMessages[0].text, filtered);
+  assert.equal(publicEvents.at(-1).event, "chat:message_update");
+  assert.equal(publicEvents.at(-1).payload.message.text, filtered);
+  const latest = (await repository.list({ roomId })).entries[0];
+  assert.equal(latest.action, "edited");
+  assert.equal(latest.text, filtered);
+  assert.equal(latest.previousText, "x".repeat(301));
 });

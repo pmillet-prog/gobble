@@ -100,6 +100,17 @@
 .chalkboard-app .chalkboard-admin-button { color: #8b6752; padding-inline: 8px; font-size: 11px; }
 .chalkboard-admin-button[aria-pressed="true"] { background: #924435; color: #fff; }
 .chalkboard-admin-actions { display: flex; align-items: center; gap: 4px; }
+.chalkboard-tabs {
+  display: flex;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid #baaf94;
+  border-radius: 10px;
+  background: #dcd3bd;
+}
+.chalkboard-tabs button { min-width: 108px; min-height: 38px; }
+.chalkboard-tabs button[aria-pressed="true"] { background: #314e3a; color: #fff6d8; box-shadow: 0 1px 3px #162c2066; }
+.chalkboard-tabs button:not([aria-pressed="true"]) { color: #464632; }
 
 .chalkboard-frame {
   position: relative;
@@ -129,6 +140,7 @@
   box-shadow: 0 0 0 2px #3b3525, 0 1px 0 3px #b89660;
 }
 .chalkboard-world { position: relative; height: 100%; min-height: 1px; isolation: isolate; background: #263c2c; }
+.chalkboard-strip { position: absolute; top: 0; z-index: 1; max-width: none; height: var(--chalkboard-world-height); pointer-events: none; user-select: none; }
 .chalkboard-surface { position: absolute; z-index: 0; inset: 0; height: var(--chalkboard-world-height, 100%); overflow: hidden; pointer-events: none; user-select: none; }
 .chalkboard-surface-panel {
   position: absolute;
@@ -204,10 +216,12 @@
 .chalkboard-tools, .chalkboard-draft-actions { display: flex; align-items: center; justify-content: center; gap: 7px; }
 .chalkboard-tools button { border-color: #978b714f; background: #f9f4e9; box-shadow: 0 2px 1px #74674718; min-width: 112px; }
 .chalkboard-tools button[aria-pressed="true"] { background: #324c3d; color: #fff6da; border-color: #273e32; }
-.chalkboard-app .chalkboard-write:not([aria-pressed="true"]) { border-color: #b08c3f; background: #efda9d; color: #4b3b1e; }
+.chalkboard-app .chalkboard-new { border-color: #b08c3f; background: #efda9d; color: #4b3b1e; }
+.chalkboard-guidance strong { color: #314e3a; }
 .chalkboard-draft-actions { border-left: 1px solid #a69a8052; padding-left: 20px; }
 .chalkboard-draft-actions > button { padding-inline: 10px; }
 .chalkboard-app .chalkboard-cancel { color: #845c45; }
+.chalkboard-cancel .chalkboard-icon { display: none; }
 .chalkboard-app .chalkboard-publish, .chalkboard-composer .chalkboard-publish { background: #314e3a; color: #fff6d8; border-color: #263d2d; min-width: 108px; }
 .chalkboard-guidance { margin: 8px 0 0; text-align: center; color: #7c7865; font-size: 11px; line-height: 1.35; }
 .chalkboard-chalks { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
@@ -237,7 +251,6 @@
 }
 .chalkboard-composer-fields { display: flex; gap: 10px; align-items: center; }
 .chalkboard-composer p { margin: 6px 0 0; color: #7a7865; font-size: 11px; }
-.chalkboard-composer-focus-hint { display: none; }
 .chalkboard-message-label { display: block; margin-bottom: 5px; font-size: 12px; font-weight: 700; }
 .chalkboard-text-style { display: flex; align-items: center; gap: 18px; margin-bottom: 7px; }
 .chalkboard-text-style label { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; font-weight: 700; }
@@ -270,6 +283,9 @@
   .chalkboard-tray { padding: 10px 12px 8px; }
 }
 @media (max-width: 620px) {
+  .chalkboard-header:has(.chalkboard-tabs) .chalkboard-heading { display: none; }
+  .chalkboard-header .chalkboard-tabs { grid-column: 2 / -1; justify-self: center; }
+  .chalkboard-tabs button { min-width: 0; padding-inline: 12px; }
   .chalkboard-composer { padding-inline: 10px; }
   .chalkboard-composer-actions { flex-direction: column; }
   .chalkboard-composer-actions button { min-height: 34px; padding: 5px 8px; font-size: 12px; }
@@ -281,9 +297,10 @@
   .chalkboard-frame { margin-inline: 5px; padding: 6px 6px 10px; }
   .chalkboard-tools { width: 100%; gap: 5px; }
   .chalkboard-tools button { flex: 1; min-width: 0; padding-inline: 8px; font-size: 12px; }
+  .chalkboard-tools .chalkboard-new { flex: 2; }
   .chalkboard-draft-actions { border-left: 0; padding-left: 0; width: 100%; gap: 5px; }
-  .chalkboard-draft-actions > button { padding-inline: 7px; font-size: 12px; }
-  .chalkboard-draft-actions .chalkboard-publish { margin-left: auto; min-width: 97px; }
+  .chalkboard-draft-actions > button { padding-inline: 5px; font-size: 12px; }
+  .chalkboard-app .chalkboard-draft-actions .chalkboard-publish { margin-left: auto; min-width: 0; }
   .chalkboard-empty small { display: block; max-width: 230px; margin-inline: auto; line-height: 1.5; }
   .chalkboard-chalks { gap: 6px; }
   .chalkboard-colors { gap: 0; }
@@ -302,6 +319,8 @@
      Keep a single mounted editor when rotating or opening the keyboard. */
   .chalkboard-board { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .chalkboard-board > .chalkboard-header { grid-area: 1 / 1; gap: 4px; padding: 4px 6px; background: none; }
+  .chalkboard-board .chalkboard-tabs button { min-width: 0; padding: 5px 8px; font-size: 12px; }
+  .chalkboard-board .chalkboard-tabs .chalkboard-icon { display: none; }
   .chalkboard-board .chalkboard-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .chalkboard-board > .chalkboard-frame { grid-area: 2 / 1 / 3 / -1; min-width: 0; }
   .chalkboard-board > .chalkboard-tray,
@@ -350,23 +369,42 @@
   .chalkboard-board .chalkboard-composer-actions button { min-height: 32px; padding: 5px 8px; font-size: 12px; }
 }
 
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 760px) {
+  .chalkboard-board .chalkboard-actions:has(.chalkboard-pan) :is(.chalkboard-pan, .chalkboard-sponge, .chalkboard-cancel) {
+    font-size: 0;
+    gap: 0;
+  }
+  .chalkboard-cancel .chalkboard-icon { display: block; }
+  .chalkboard-board .chalkboard-actions:has(.chalkboard-pan) button { min-width: 36px; padding-inline: 5px; }
+  .chalkboard-board .chalkboard-draft-actions { padding-left: 4px; }
+  .chalkboard-board > .chalkboard-composer { grid-template-columns: minmax(100px, 30%) minmax(0, 1fr); }
+}
+
 /* With too little visible height, typing gets its own surface. Keep the same
    textarea mounted (focus/selection/IME) and preserve the board underneath. */
 @container chalkboard (max-height: 320px) {
   .chalkboard-board.is-composing { position: relative; }
-  .chalkboard-board.is-composing > .chalkboard-header,
+  .chalkboard-board.is-composing > .chalkboard-header {
+    position: absolute;
+    inset: 0 0 auto;
+    grid-area: auto;
+    display: flex;
+    justify-content: center;
+    padding: 2px;
+  }
+  .chalkboard-board.is-composing .chalkboard-heading,
+  .chalkboard-board.is-composing .chalkboard-back { display: none; }
   .chalkboard-board.is-composing > .chalkboard-frame { visibility: hidden; }
   .chalkboard-board.is-composing > .chalkboard-composer {
     position: absolute;
-    inset: 0;
+    inset: 52px 0 0;
     z-index: 5;
     grid-area: auto;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
     align-items: stretch;
     gap: 8px;
-    height: 100%;
     max-height: none;
     padding: 8px;
     border: 0;
@@ -380,11 +418,14 @@
   .chalkboard-board .chalkboard-composer-actions { grid-area: 1 / 2; flex-direction: row; flex-wrap: nowrap; gap: 4px; }
   .chalkboard-board .chalkboard-composer-actions button { min-height: 40px; padding: 5px 8px; font-size: 12px; }
   .chalkboard-board .chalkboard-text-entry { grid-area: 2 / 1 / 3 / -1; height: 100%; min-height: 0; max-height: none; resize: none; }
-  .chalkboard-board .chalkboard-composer > .chalkboard-composer-hint { display: block; grid-area: 3 / 1 / 4 / -1; margin: 0; }
-  .chalkboard-composer-preview-hint { display: none; }
-  .chalkboard-composer-focus-hint { display: inline; }
-}
-@container chalkboard (max-height: 160px) {
-  .chalkboard-board.is-composing > .chalkboard-composer { grid-template-rows: auto minmax(0, 1fr); }
   .chalkboard-board .chalkboard-composer > .chalkboard-composer-hint { display: none; }
+}
+@container chalkboard (max-height: 160px) and (min-width: 500px) {
+  .chalkboard-board.is-composing > .chalkboard-header {
+    z-index: 6;
+    right: auto;
+    padding: 5px;
+  }
+  .chalkboard-board.is-composing > .chalkboard-composer { top: 0; }
+  .chalkboard-board .chalkboard-text-style { padding-left: 135px; }
 }

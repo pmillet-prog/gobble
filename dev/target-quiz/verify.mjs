@@ -215,7 +215,11 @@ async function verifyIntegration() {
     await ready();
     check("Quiz intro starts after Gobble finishes", !(await call("integrationState")).gobbleActive && await evaluate("!!document.querySelector('.target-quiz-backdrop')"));
     if (mobile) {
-      check("Mobile target, validation field, grid and feed retain their geometry", JSON.stringify(before) === JSON.stringify(await mobileGeometry()), { before, after: await mobileGeometry() });
+      const after = await mobileGeometry();
+      check("The quiz reclaims space above the board and keeps the stats visible",
+        after[2].y < before[2].y && after[2].height > before[2].height &&
+        after[3].height >= 50 && after[3].y + after[3].height <= profile.height, { before, after });
+      check("The mobile definition stays readable", await evaluate("parseFloat(getComputedStyle(document.querySelector('.target-quiz__definition')).fontSize) >= 16"));
       check("Mobile has no target word flight or duplicate target link", !await evaluate("!!document.querySelector('.target-quiz__target-link')"));
       check("Mobile score occupies the validation field and stats occupy the feed", await evaluate("!!document.querySelector('[data-game-word-preview] .target-quiz-mobile-score') && !!document.querySelector('[data-target-quiz-surface=stats] .target-quiz-mobile-stats')"));
     } else check("The desktop target word and loupe still fly together", await evaluate("!!document.querySelector('.target-quiz__target-flight svg')"));
@@ -243,6 +247,7 @@ async function verifyIntegration() {
     check("Dismissal stops exposure and closes the panel", !(await snapshot()).panel && (await snapshot()).server.log.some(e => e.event === "targetQuiz:dismiss"));
     check("The dismissed mini-game cancels its score and keeps a recap", (await call("integrationState")).started && (await call("integrationState")).summary.score === 0 && (await call("integrationState")).summary.cancelled);
     check("Dismissal removes the general dimming", !await evaluate("!!document.querySelector('.target-quiz-backdrop')"));
+    if (mobile) check("Dismissal restores the original board layout", JSON.stringify(before) === JSON.stringify(await mobileGeometry()));
     await call("findTarget");
     check("The mini-game stays dismissed for this round", !(await call("integrationState")).active);
     await evaluate("void window.targetQuizFixture.recap()");

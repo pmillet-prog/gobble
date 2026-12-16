@@ -58,7 +58,7 @@ export function createGotusSocketHandlers({ service, markActivity, ...dependenci
       }
     });
 
-    for (const [event, method] of [["gotus:guess", "guess"], ["gotus:dismiss", "dismiss"]]) {
+    for (const [event, method] of [["gotus:guess", "guess"], ["gotus:next", "next"], ["gotus:dismiss", "dismiss"]]) {
       handle(event, async payload => {
         const context = contextFor(payload);
         if (!binding || context.roundId !== binding.roundId || context.playerKey !== binding.playerKey) throw new Error("gotus_session_missing");
