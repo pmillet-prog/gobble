@@ -128,10 +128,13 @@ import { registerSessionUtilityHandlers } from "./realtime/registerSessionUtilit
 import { registerSpecialRoundHandlers } from "./realtime/registerSpecialRoundHandlers.js";
 import { registerChatHandlers } from "./realtime/registerChatHandlers.js";
 import { openChatAuditRepository } from "./chat/chatAuditRepository.js";
+import { createChatModeration } from "./chat/chatModeration.js";
 import { createAuditedChatCommands } from "./chat/auditedChatCommands.js";
 import { createChatMessageMutations } from "./chat/chatMessageMutations.js";
 import { registerChatAuditHandlers } from "./realtime/registerChatAuditHandlers.js";
 import { registerModerationHandlers } from "./realtime/registerModerationHandlers.js";
+import { registerPermanentBanHandlers } from "./realtime/registerPermanentBanHandlers.js";
+import { buildModerationBanResponse, openPermanentBans } from "./moderation/permanentBans.js";
 import { registerDevHandlers } from "./realtime/registerDevHandlers.js";
 import { registerAchievementDevHandlers } from "./realtime/registerAchievementDevHandlers.js";
 import { emitMaintenanceStatus } from "./realtime/emitMaintenanceStatus.js";
@@ -1822,20 +1825,23 @@ io.use(async (socket, next) => {
   let auth = await getAuthFromCookieHeader(socket?.handshake?.headers?.cookie);
   let authUser = auth?.user || null;
   let authSession = auth?.session || null;
+  let deviceKey = authSession?.deviceKey;
   if (!authUser) {
     const ticket =
       socket?.handshake?.auth?.socketTicket ||
       socket?.handshake?.auth?.ticket ||
       socket?.handshake?.query?.socketTicket ||
       socket?.handshake?.query?.ticket;
-    const ticketUser = await consumeSocketTicket(ticket);
-    if (ticketUser) {
-      authUser = ticketUser;
+    const ticketAuth = await consumeSocketTicket(ticket);
+    if (ticketAuth) {
+      authUser = ticketAuth.user;
+      deviceKey = ticketAuth.deviceKey;
       authSession = null;
     }
   }
   socket.data.authUser = authUser;
   socket.data.authSession = authSession;
+  socket.data.deviceKey = deviceKey || null;
   if (authUser) {
     await ensureUserIdentityMigration(authUser);
     if (isAccountUnderMaintenance(authUser.id) || !(await findUserById(authUser.id))) {
@@ -2086,6 +2092,7 @@ const RUNTIME_DATA_DIR = process.env.GOBBLE_DATA_DIR
   : path.join(__dirname, "../data");
 connectionAudit.start();
 server.once('close', () => { void connectionAudit.close().catch(error => console.warn('[connection-audit] close failed', error.code)); });
+const permanentBans = await openPermanentBans(path.join(RUNTIME_DATA_DIR, "moderation.sqlite"));
 const chatAudit = await openChatAuditRepository(path.join(RUNTIME_DATA_DIR, "chat-audit.sqlite"), {
   retentionDays: process.env.GOBBLE_CHAT_AUDIT_RETENTION_DAYS || 30,
 });
@@ -2096,6 +2103,7 @@ const auditedChatCommands = createAuditedChatCommands({
   archive: chatAudit, pushChatMessage, updateChatMessageText, deleteChatMessage,
 });
 server.once("close", () => {
+  permanentBans.close().catch(error => console.error("[moderation] close failed", error.code || error.message));
   chatAudit.close().catch(error => console.error("[chat-audit] close failed", error.code || error.message));
 });
 const lepersQuestionHistory = createLepersQuestionHistory({
@@ -2380,6 +2388,8 @@ function pruneModerationBans(now = Date.now()) {
 }
 
 function getActiveModerationBan(identity, now = Date.now()) {
+  const permanent = permanentBans.get(identity?.userId, identity?.deviceKey);
+  if (permanent) return permanent;
   pruneModerationBans(now);
   const installId = normalizeInstallId(identity?.installId || "");
   const userId = Number.isInteger(Number(identity?.userId)) ? String(Number(identity.userId)) : "";
@@ -2393,18 +2403,6 @@ function getActiveModerationBan(identity, now = Date.now()) {
       : installBan || userBan || null;
   if (!ban?.expiresAt || ban.expiresAt <= now) return null;
   return ban;
-}
-
-function buildModerationBanResponse(ban) {
-  const until = Number(ban?.expiresAt) || Date.now();
-  const seconds = Math.max(1, Math.ceil((until - Date.now()) / 1000));
-  return {
-    ok: false,
-    error: "moderation_banned",
-    until,
-    remainingMs: Math.max(0, until - Date.now()),
-    message: `Accès au live suspendu temporairement (${seconds}s restantes).`,
-  };
 }
 
 function normalizeDevControls(raw = {}) {
@@ -2737,6 +2735,7 @@ function getSocketPlayerIdentity(socket) {
   return {
     user,
     userId: Number(user.id),
+    deviceKey: socket.data.deviceKey,
     installId,
   };
 }
@@ -4186,7 +4185,12 @@ const rooms = new Map(
 );
 for (const room of rooms.values()) {
   room.chatMessages = await chatAudit.history({ roomId: room.id, limit: MAX_CHAT_HISTORY });
+  room.chatHiddenAt = chatAudit.lastHiddenAt;
 }
+const hideChatMessages = createChatModeration({
+  archive: chatAudit, rooms,
+  emit: (roomId, payload) => emitChatSocketEvent(io, roomId, "chat:messages_hidden", payload),
+});
 rooms.forEach((room) => hydrateDailyMedals(room));
 let botManager = null;
 
@@ -4870,6 +4874,7 @@ function removeSocketPlayerFromRoom(room, targetSocketId, notice) {
     } catch (_) {}
     setTimeout(() => targetSocket.disconnect(true), notice ? 250 : 0);
   }
+  if (!player) return true; // Chat-only connections never joined the live player list.
   emitPlayers(room);
   emitMedals(room);
   emitRoomsStats();
@@ -7746,7 +7751,7 @@ function scheduleDevBotResponseForChat(room, message) {
   if (!nick) return;
   const text = replies[Math.floor(Math.random() * replies.length)] || replies[0];
   setTimeout(
-    () => pushDevBotChatMessage(room, nick, text, { replyTo: message }),
+    () => pushDevBotChatMessage(room, nick, text, { replyTo: room.chatMessages.includes(message) ? message : null }),
     900 + Math.random() * 1200
   );
 }
@@ -12086,6 +12091,8 @@ io.on("connection", (socket) => {
   registerChatHandlers(socket, {
     NICK_MAX_LEN,
     auditedChatCommands,
+    buildModerationBanResponse,
+    getActiveModerationBan,
     censorTargetSpoilersInChatText,
     checkTargetChatRateLimit,
     emitChatSocketEvent,
@@ -12143,6 +12150,9 @@ io.on("connection", (socket) => {
 
   registerModerationHandlers(socket, {
     MODERATION_BAN_5_MIN_MS,
+    hideChatMessages,
+    chatAudit,
+    sockets: io.sockets.sockets,
     appendModerationLog,
     buildModerationPayload,
     findModerationTarget,
@@ -12157,6 +12167,12 @@ io.on("connection", (socket) => {
     requireModerationAccess,
   });
 
+  registerPermanentBanHandlers(socket, {
+    hideChatMessages,
+    requireModerationAccess, permanentBans, chatAudit, rooms, findModerationTarget,
+    listDevicesForUser, getDeviceKey: socketId => io.sockets.sockets.get(socketId)?.data?.deviceKey,
+    appendModerationLog, removeSocketPlayerFromRoom,
+  });
   registerChatAuditHandlers(socket, { archive: chatAudit, requireModerationAccess, getRoom });
 
   registerReportHandlers(socket, {

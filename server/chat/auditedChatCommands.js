@@ -18,10 +18,12 @@ export function createAuditedChatCommands({ archive, pushChatMessage, updateChat
     });
   }
   return {
-    send(room, message, submittedText) {
+    send(room, message, submittedText, deviceKey) {
       return run(room, async () => {
-        await archive.append({ action: "sent", roomId: room.id, message, submittedText });
-        pushChatMessage(room, message);
+        await archive.append({ action: "sent", roomId: room.id, message, submittedText, deviceKey });
+        const visible = archive.publicMessage ? archive.publicMessage(message) : message;
+        if (!visible) return { ok: false, error: "message_hidden" };
+        pushChatMessage(room, visible);
         return { ok: true };
       });
     },
@@ -33,11 +35,13 @@ export function createAuditedChatCommands({ archive, pushChatMessage, updateChat
         const result = updateChatMessageText(staged, args);
         if (!result.ok) return result;
         await archive.append({ action: "edited", roomId: room.id, message: result.message,
-          previousText: target.text, submittedText: args.text.trim(), at: result.message.editedAt });
+          previousText: target.text, submittedText: args.text.trim(), at: result.message.editedAt, deviceKey: args.deviceKey });
         // Reactions can arrive while the disk write is in flight. Keep them.
-        target.text = result.message.text;
-        target.editedAt = result.message.editedAt;
-        return { ...result, message: target };
+        const current = room.chatMessages.find(message => message.id === id);
+        if (!current) return { ok: false, error: "message_not_found" };
+        current.text = result.message.text;
+        current.editedAt = result.message.editedAt;
+        return { ...result, message: current };
       });
     },
     delete(room, args) {
@@ -47,7 +51,7 @@ export function createAuditedChatCommands({ archive, pushChatMessage, updateChat
         const staged = { ...room, chatMessages: target ? [target] : [] };
         const result = deleteChatMessage(staged, args);
         if (!result.ok) return result;
-        await archive.append({ action: "deleted", roomId: room.id, message: target, at: result.deletedAt });
+        await archive.append({ action: "deleted", roomId: room.id, message: target, at: result.deletedAt, deviceKey: args.deviceKey });
         room.chatMessages = room.chatMessages.filter(message => message.id !== result.messageId);
         return result;
       });

@@ -1,5 +1,11 @@
 const CHAT_SOCKET_ROOM_PREFIX = "chat:";
 
+export function sendChatHistory(socket, room) {
+  socket.emit("chat:history", room.chatMessages || [], {
+    roomId: room.id, reconcileThrough: room.chatHiddenAt || 0,
+  });
+}
+
 export function getChatSocketRoomId(roomId) {
   const safeRoomId = String(roomId || "").trim();
   return safeRoomId ? `${CHAT_SOCKET_ROOM_PREFIX}${safeRoomId}` : "";

@@ -355,8 +355,8 @@ export function createChatFeature(context, options = {}) {
     }
   }
 
-  function onChatHistory(history = []) {
-    if (deferDuringTrace(() => onChatHistory(history), "chat-history")) return;
+  function onChatHistory(history = [], snapshot) {
+    if (deferDuringTrace(() => onChatHistory(history, snapshot), "chat-history")) return;
     if (!Array.isArray(history)) return;
     const normalizedEntries = history
       .map((entry) => normalizeChatMessageShape(entry))
@@ -386,10 +386,43 @@ export function createChatFeature(context, options = {}) {
         !isPivotInterventionMessage(entry) &&
         !isRomejkoInterventionMessage(entry)
     );
-    if (!normalizedHistory.length) return;
-    feature.set("messages", (previous) =>
-      capChatMessagesByType([...normalizedHistory, ...previous])
-    );
+    const state = feature.store.getState();
+    const removed = new Set();
+    if (snapshot?.roomId && snapshot.reconcileThrough > 0) {
+      // Reconcile cached public messages even when the server history is empty.
+      const current = new Map(normalizedHistory.map(message => [message.id, message]));
+      for (const message of state.messages) {
+        if (message.roomId !== snapshot.roomId) continue;
+        const fresh = current.get(message.id);
+        if (message.userId > 0 && message.t <= snapshot.reconcileThrough && !fresh) removed.add(message.id);
+        if (message.replyTo && fresh && !fresh.replyTo) removed.add(message.replyTo.id);
+      }
+    }
+    if (!normalizedHistory.length && !removed.size) return;
+    applyChatVisibility(removed, normalizedHistory);
+  }
+
+  function applyChatVisibility(removed, history = []) {
+    const state = feature.store.getState();
+    const retained = [];
+    for (const message of state.messages) {
+      if (removed.has(message.id)) continue;
+      if (message.replyTo && removed.has(message.replyTo.id)) {
+        const { replyTo, ...withoutQuote } = message;
+        retained.push(withoutQuote);
+      } else retained.push(message);
+    }
+    feature.patch({
+      messages: history.length ? capChatMessagesByType([...history, ...retained]) : retained,
+      ...(removed.has(state.replyTarget?.id) ? { replyTarget: null } : {}),
+      ...(removed.has(state.editTarget?.id) ? { editTarget: null, input: "" } : {}),
+    });
+  }
+
+  function onChatMessagesHidden(payload) {
+    if (deferDuringTrace(() => onChatMessagesHidden(payload), "chat-hide")) return;
+    if (!Array.isArray(payload?.messageIds) || !payload.messageIds.length) return;
+    applyChatVisibility(new Set(payload.messageIds));
   }
 
   function onChatNew(message) {
@@ -578,6 +611,7 @@ export function createChatFeature(context, options = {}) {
       "avatar:updated": chatAvatarRevisions.update,
       "chat:history": onChatHistory,
       "chat:message_delete": onChatMessageDelete,
+      "chat:messages_hidden": onChatMessagesHidden,
       "chat:message_reaction": onChatReactionUpdate,
       "chat:message_update": onChatMessageUpdate,
       chatMessage: onChatNew,
@@ -721,6 +755,7 @@ export function createChatFeature(context, options = {}) {
     }
     socket.emit("chat:delete", payload, (response) => {
       if (response?.ok) return;
+      if (response?.error === "moderation_banned") return commandConfig.showToast?.(response.message);
       commandConfig.showToast?.(
         response?.error === "forbidden"
           ? "Suppression refusée"
@@ -772,6 +807,7 @@ export function createChatFeature(context, options = {}) {
 
     socket.emit("chat:react", payload, (response) => {
       if (response?.ok) return;
+      if (response?.error === "moderation_banned") return commandConfig.showToast?.(response.message);
       if (response?.error === "muted") {
         commandConfig.showToast?.("Chat temporairement bloqué");
       } else if (response?.error === "empty_nick") {
@@ -886,6 +922,7 @@ export function createChatFeature(context, options = {}) {
     const eventName = editMessageId ? "chat:edit" : "chat:send";
     socket.emit(eventName, payload, (response) => {
       if (!response?.ok) {
+        if (response?.error === "moderation_banned") return commandConfig.showToast?.(response.message);
         if (response?.error === "muted") {
           commandConfig.showToast?.("Chat temporairement bloqué");
         } else if (response?.error === "rate_limited") {

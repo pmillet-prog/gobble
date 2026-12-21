@@ -1,4 +1,5 @@
 import { isSessionRoundDisplayable } from "./sessionSnapshotState.js";
+import { sendChatHistory } from "../chat/chatSocketRooms.js";
 import { getSocketDeviceKind } from "./clientDeviceKind.js";
 import { getPlayerLastActivityAt } from "./createPlayerInactivityController.js";
 import { readTournamentParticipation } from './tournamentParticipation.js';
@@ -139,6 +140,7 @@ export function registerSessionHandlers(
       socket.roomId = room.id;
       socket.join(room.id);
       joinSocketToChatRoom(socket, room.id);
+      if (room.chatHiddenAt) sendChatHistory(socket, room);
       emitPlayers(room);
       emitTournamentLobby(room);
       emitMedals(room);
@@ -300,6 +302,6 @@ export function registerSessionHandlers(
     emitTournamentLobby(room);
     emitMedals(room);
     emitRoomsStats();
-    socket.emit("chat:history", room.chatMessages);
+    sendChatHistory(socket, room);
   });
 }

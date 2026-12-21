@@ -4,6 +4,7 @@ import { registerStarterGrantRoutes } from "../stats/registerStarterGrantRoutes.
 import { registerAccountRecoveryRoutes } from "./recovery/registerAccountRecoveryRoutes.js";
 import {
   AUTH_SESSION_TTL_MS,
+  attachSessionInstallation,
   authenticateUser,
   claimLegacyUser,
   issueSocketTicket,
@@ -219,6 +220,7 @@ export function createAuthRouter({
         rawInstallId,
         resolvedInstallId,
       });
+      await attachSessionInstallation(auth, rawInstallId);
       void connectionAudit?.record(req, linked.user || auth.user, rawInstallId, 'session');
       return res.json({
         ok: true,
@@ -333,7 +335,7 @@ export function createAuthRouter({
       resolvedInstallId,
     });
 
-    const session = await createSession(attached.user.id);
+    const session = await createSession(attached.user.id, { rawInstallId });
     res.setHeader("Set-Cookie", serializeCookie(SESSION_COOKIE_NAME, session.token, req));
     void connectionAudit?.record(req, attached.user, rawInstallId, 'register');
     return res.json({
@@ -395,7 +397,7 @@ export function createAuthRouter({
       resolvedInstallId,
     });
 
-    const session = await createSession(attached.user.id);
+    const session = await createSession(attached.user.id, { rawInstallId });
     res.setHeader("Set-Cookie", serializeCookie(SESSION_COOKIE_NAME, session.token, req));
     void connectionAudit?.record(req, attached.user, rawInstallId, 'claim');
     return res.json({
@@ -450,7 +452,7 @@ export function createAuthRouter({
 
     let session;
     try {
-      session = await createSession(attached.user.id, { expectedPasswordHash: loginResult.passwordHash });
+      session = await createSession(attached.user.id, { expectedPasswordHash: loginResult.passwordHash, rawInstallId });
     } catch (error) {
       if (!["credentials_changed", "account_busy"].includes(error.message)) throw error;
       return res.status(401).json({ ok: false, error: "invalid_credentials" });
@@ -478,7 +480,7 @@ export function createAuthRouter({
     res.set("Cache-Control", "no-store");
     const auth = await getAuthContext(req);
     if (!requireAuth(auth, res, req)) return;
-    const ticket = await issueSocketTicket(auth.user.id);
+    const ticket = await issueSocketTicket(auth.user.id, auth.session?.deviceKey);
     return res.json({ ok: true, ticket });
   });
 

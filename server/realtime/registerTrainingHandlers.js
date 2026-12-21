@@ -45,7 +45,12 @@ export function registerTrainingHandlers(
     wasPresenceJoinAnnounced,
   }
 ) {
-  function blockExhaustedTraining(identity, cb) {
+  function blockTraining(identity, cb) {
+    const ban = getActiveModerationBan(identity);
+    if (ban) {
+      cb?.(buildModerationBanResponse(ban));
+      return true;
+    }
     const status = getPlaytimeLimitStatus(identity.userId);
     if (!status?.active || !status.exhausted) return false;
     cb?.(buildPlaytimeBlockedResponse(status));
@@ -113,7 +118,7 @@ export function registerTrainingHandlers(
 
   socket.on("training:start", (payload, cb) => {
     const identity = requireSocketPlayerIdentity(socket, cb);
-    if (!identity || blockExhaustedTraining(identity, cb)) return;
+    if (!identity || blockTraining(identity, cb)) return;
     const room = getRoom(socket.roomId || payload?.roomId);
     const player = room?.players.get(socket.id);
     if (!room || !player) {
@@ -136,12 +141,7 @@ export function registerTrainingHandlers(
 
   socket.on("training:standalone:start", async (payload, cb) => {
     const identity = requireSocketPlayerIdentity(socket, cb);
-    if (!identity || blockExhaustedTraining(identity, cb)) return;
-    const activeBan = getActiveModerationBan(identity);
-    if (activeBan) {
-      cb?.(buildModerationBanResponse(activeBan));
-      return;
-    }
+    if (!identity || blockTraining(identity, cb)) return;
     const room = getRoom(payload?.roomId || socket.roomId || "room-4x4");
     if (!room) {
       cb?.({ ok: false, error: "invalid_room" });
@@ -175,7 +175,7 @@ export function registerTrainingHandlers(
       const entry = await trainingPoolStore.getRandomEntry(mode, {
         excludeIds: player.trainingRecentGridIds,
       });
-      if (blockExhaustedTraining(identity, cb)) {
+      if (blockTraining(identity, cb)) {
         clearUnusedPresence();
         return;
       }
@@ -218,7 +218,7 @@ export function registerTrainingHandlers(
 
   socket.on("training:standalone:presence", (payload, cb) => {
     const identity = requireSocketPlayerIdentity(socket, cb);
-    if (!identity || blockExhaustedTraining(identity, cb)) return;
+    if (!identity || blockTraining(identity, cb)) return;
     const room = getRoom(payload?.roomId || socket.roomId || "room-4x4");
     const sessionId = String(payload?.sessionId || "").trim();
     const mode = payload?.type === "gotus" ? "gotus" : normalizeTrainingMode(payload?.type);
@@ -250,7 +250,7 @@ export function registerTrainingHandlers(
 
   socket.on("training:standalone:status", (payload, cb) => {
     const identity = requireSocketPlayerIdentity(socket, cb);
-    if (!identity || blockExhaustedTraining(identity, cb)) return;
+    if (!identity || blockTraining(identity, cb)) return;
     const room = getRoom(payload?.roomId || socket.roomId || "room-4x4");
     const sessionId = String(payload?.sessionId || "").trim();
     const mode = payload?.type === "gotus" ? "gotus" : normalizeTrainingMode(payload?.type);
@@ -286,18 +286,7 @@ export function registerTrainingHandlers(
   socket.on("training:standalone:stop", (payload, cb) => {
     const identity = requireSocketPlayerIdentity(socket, cb);
     if (!identity) return;
-    if (payload?.joinLive) {
-      const activeBan = getActiveModerationBan(identity);
-      if (activeBan) {
-        cb?.(buildModerationBanResponse(activeBan));
-        return;
-      }
-      const playtimeStatus = getPlaytimeLimitStatus(identity.userId);
-      if (playtimeStatus?.active && playtimeStatus.exhausted) {
-        cb?.(buildPlaytimeBlockedResponse(playtimeStatus));
-        return;
-      }
-    }
+    if (payload?.joinLive && blockTraining(identity, cb)) return;
     const room = getRoom(payload?.roomId || socket.roomId || "room-4x4");
     const player =
       room?.players.get(socket.id) ||

@@ -26,6 +26,7 @@ import { isAccountUnderMaintenance } from "../admin/accountMaintenance.js";
 import { getWeeklyPlayerSnapshot } from "../stats/weeklyStatsService.js";
 import { createAccountRecoveryService } from "./recovery/accountRecoveryService.js";
 import { insertAuthSession } from "./insertAuthSession.js";
+import { ensureSessionInstallationColumn, installationKey } from "./sessionInstallation.js";
 import { createUserUiSeenRepository } from "./userUiSeenRepository.js";
 import {
   runSerializedSqliteWrite,
@@ -239,6 +240,7 @@ async function ensureDb() {
           const sql = await fs.readFile(path.join(MIGRATIONS_DIR, migrationName), "utf8");
           await handle.exec(sql);
         }
+        await ensureSessionInstallationColumn(handle);
       });
       return handle;
     })();
@@ -978,7 +980,7 @@ function pruneExpiredSocketTickets() {
   }
 }
 
-export async function issueSocketTicket(userId) {
+export async function issueSocketTicket(userId, deviceKey = null) {
   const safeUserId = Number(userId);
   if (isAccountUnderMaintenance(safeUserId)) return "";
   if (!Number.isInteger(safeUserId) || safeUserId <= 0) return "";
@@ -986,6 +988,7 @@ export async function issueSocketTicket(userId) {
   const ticket = randomBytes(24).toString("hex");
   socketTickets.set(ticket, {
     userId: safeUserId,
+    deviceKey,
     expiresAt: nowTs() + SOCKET_TICKET_TTL_MS,
   });
   return ticket;
@@ -999,10 +1002,10 @@ export async function consumeSocketTicket(rawTicket) {
   socketTickets.delete(ticket);
   if (!entry || Number(entry.expiresAt) <= nowTs()) return null;
   const user = await findUserById(entry.userId);
-  return isAccountUnderMaintenance(entry.userId) ? null : user;
+  return !user || isAccountUnderMaintenance(entry.userId) ? null : { user, deviceKey: entry.deviceKey };
 }
 
-export async function createSession(userId, { expectedPasswordHash = null } = {}) {
+export async function createSession(userId, { expectedPasswordHash = null, rawInstallId } = {}) {
   const ready = await ensureDb();
   const token = randomBytes(32).toString("hex");
   const sessionId = randomBytes(16).toString("hex");
@@ -1011,9 +1014,21 @@ export async function createSession(userId, { expectedPasswordHash = null } = {}
   const expiresAt = timestamp + SESSION_TTL_MS;
   await runAuthWrite(() => {
     if (isAccountUnderMaintenance(userId)) throw new Error("account_busy");
-    return insertAuthSession(ready, { sessionId, userId, tokenHash, timestamp, expiresAt, expectedPasswordHash });
+    return insertAuthSession(ready, { sessionId, userId, tokenHash, timestamp, expiresAt, expectedPasswordHash,
+      deviceKey: installationKey(rawInstallId) });
   });
   return { sessionId, token, expiresAt };
+}
+
+// Upgrade existing sessions on /status without letting a later request retarget them.
+export async function attachSessionInstallation(auth, rawInstallId) {
+  if (!auth.session?.id || auth.session.deviceKey) return;
+  const key = installationKey(rawInstallId);
+  if (!key) return;
+  const ready = await ensureDb();
+  await runAuthStatement(ready, `UPDATE user_sessions SET installation_key=?
+    WHERE id=? AND installation_key IS NULL AND invalidated_at IS NULL`, key, auth.session.id);
+  clearSessionLookupCache({ tokenHash: sha256Hex(auth.token) });
 }
 
 export async function getSessionByToken(token) {
@@ -1053,6 +1068,7 @@ export async function getSessionByToken(token) {
           s.created_at AS session_created_at,
           s.last_seen_at AS session_last_seen_at,
           s.expires_at AS session_expires_at,
+          s.installation_key,
           u.id AS user_id,
           u.username_display,
           u.username_normalized,
@@ -1078,6 +1094,7 @@ export async function getSessionByToken(token) {
     const auth = {
       session: {
         id: row.session_id,
+        deviceKey: row.installation_key,
         userId: Number(row.session_user_id),
         createdAt: Number(row.session_created_at) || null,
         lastSeenAt: Number(row.session_last_seen_at) || null,

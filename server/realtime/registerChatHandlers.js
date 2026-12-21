@@ -1,8 +1,12 @@
+import { sendChatHistory } from "../chat/chatSocketRooms.js";
+
 export function registerChatHandlers(
   socket,
   {
     NICK_MAX_LEN,
     auditedChatCommands,
+    buildModerationBanResponse,
+    getActiveModerationBan,
     censorTargetSpoilersInChatText,
     checkTargetChatRateLimit,
     emitChatSocketEvent,
@@ -27,6 +31,15 @@ export function registerChatHandlers(
     updateChatMessageReactions,
   }
 ) {
+  function requireChatAuthor(cb) {
+    const identity = requireSocketPlayerIdentity(socket, cb);
+    if (!identity) return null;
+    const ban = getActiveModerationBan(identity);
+    if (!ban) return identity;
+    cb?.(buildModerationBanResponse(ban));
+    return null;
+  }
+
   socket.on("chat:send", async (text, cb) => {
     let payload = text;
     if (typeof payload === "function") {
@@ -56,7 +69,7 @@ export function registerChatHandlers(
       return;
     }
     const player = room.players.get(socket.id);
-    const identity = requireSocketPlayerIdentity(socket, cb);
+    const identity = requireChatAuthor(cb);
     if (!identity) return;
     const lobbyNick =
       isPayloadObject && typeof payload.nick === "string" ? payload.nick.trim() : "";
@@ -123,7 +136,7 @@ export function registerChatHandlers(
     if (replyTo) {
       message.replyTo = replyTo;
     }
-    const result = await auditedChatCommands.send(room, message, trimmed);
+    const result = await auditedChatCommands.send(room, message, trimmed, identity.deviceKey);
     cb?.(result);
   });
 
@@ -153,7 +166,7 @@ export function registerChatHandlers(
     }
 
     const player = room.players.get(socket.id);
-    const identity = requireSocketPlayerIdentity(socket, cb);
+    const identity = requireChatAuthor(cb);
     if (!identity) return;
     const lobbyNick = typeof payload.nick === "string" ? payload.nick.trim() : "";
     const isLobbyPayload = !player && payload?.lobby === true;
@@ -223,7 +236,7 @@ export function registerChatHandlers(
       return;
     }
     const player = room.players.get(socket.id);
-    const identity = requireSocketPlayerIdentity(socket, cb);
+    const identity = requireChatAuthor(cb);
     if (!identity) return;
     const isLobbyPayload = !player && payload?.lobby === true;
     const installId = identity.installId;
@@ -239,6 +252,7 @@ export function registerChatHandlers(
       return;
     }
     const result = await auditedChatCommands.edit(room, {
+      deviceKey: identity.deviceKey,
       messageId: payload.messageId,
       installId,
       text: payload.text,
@@ -273,7 +287,7 @@ export function registerChatHandlers(
       return;
     }
     const player = room.players.get(socket.id);
-    const identity = requireSocketPlayerIdentity(socket, cb);
+    const identity = requireChatAuthor(cb);
     if (!identity) return;
     const isLobbyPayload = !player && payload?.lobby === true;
     const installId = identity.installId;
@@ -289,6 +303,7 @@ export function registerChatHandlers(
       return;
     }
     const result = await auditedChatCommands.delete(room, {
+      deviceKey: identity.deviceKey,
       messageId: payload.messageId,
       installId,
     });
@@ -317,7 +332,7 @@ export function registerChatHandlers(
       return;
     }
     joinSocketToChatRoom(socket, room.id);
-    socket.emit("chat:history", Array.isArray(room.chatMessages) ? room.chatMessages : []);
+    sendChatHistory(socket, room);
     const identity = getSocketPlayerIdentity(socket);
     cb?.({
       ok: true,

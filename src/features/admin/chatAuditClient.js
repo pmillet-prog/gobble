@@ -1,4 +1,8 @@
 export function requestChatAudit(connection, filters, receive, timeoutMs = 12000) {
+  return requestModeration(connection, "moderation:chat-history", filters, receive, timeoutMs);
+}
+
+export function requestModeration(connection, event, payload, receive, timeoutMs = 12000) {
   let active = true;
   let timer;
   const finish = response => {
@@ -11,7 +15,7 @@ export function requestChatAudit(connection, filters, receive, timeoutMs = 12000
     finish({ ok: false, error: "disconnected" });
   } else {
     timer = setTimeout(() => finish({ ok: false, error: "timeout" }), timeoutMs);
-    try { connection.emit("moderation:chat-history", filters, finish); }
+    try { connection.emit(event, payload, finish); }
     catch { finish({ ok: false, error: "disconnected" }); }
   }
   return () => { active = false; clearTimeout(timer); };

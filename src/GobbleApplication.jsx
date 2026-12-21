@@ -11088,7 +11088,8 @@ function handleTouchEnd() {
       const label = action === "ban_5m" ? "bannir 5 minutes" : "retirer";
       const nick = String(player.nick || "").trim();
       if (!nick) return;
-      if (typeof window !== "undefined" && !window.confirm(`${label} ${nick} ?`)) return;
+      const warning = action === "ban_5m" ? " Ses anciens messages resteront masqués après le ban." : "";
+      if (typeof window !== "undefined" && !window.confirm(`${label} ${nick} ?${warning}`)) return;
       setModerationBusy(true);
       setModerationError("");
       socket.emit(
@@ -11105,6 +11106,7 @@ function handleTouchEnd() {
           setModerationBusy(false);
           applyModerationResponse(res);
           if (res?.ok) {
+            if (res.chatHidden === false) setModerationError("Ban appliqué. Le masquage des messages n’a pas pu être enregistré.");
             showToast(action === "ban_5m" ? `${nick} banni 5 minutes.` : `${nick} retire du live.`);
             return;
           }

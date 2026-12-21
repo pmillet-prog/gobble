@@ -6,6 +6,7 @@ import sqlite3 from "sqlite3";
 import { open } from "sqlite";
 import { openChatAuditRepository } from "./chatAuditRepository.js";
 import { createAuditedChatCommands } from "./auditedChatCommands.js";
+import { createChatModeration } from "./chatModeration.js";
 import { createChatMessageMutations } from "./chatMessageMutations.js";
 import { registerChatAuditHandlers } from "../realtime/registerChatAuditHandlers.js";
 import { registerChatHandlers } from "../realtime/registerChatHandlers.js";
@@ -124,6 +125,41 @@ test("send/edit/delete archive exact versions and authenticated identity across 
   assert.equal(result.retentionDays, 30);
 });
 
+test("ban hides all prior messages and reply previews across rooms, without altering the audit or future speech", async t => {
+  let now = Date.now();
+  const h = await setup(t, { now: () => now });
+  const rooms = new Map([roomId, "other"].map(id => [id, { id, chatMessages: [] }]));
+  const events = [];
+  const commands = commandsFor(h.repository);
+  const hide = createChatModeration({ archive: h.repository, rooms, emit: (...args) => events.push(args) });
+  for (const room of rooms.values()) {
+    const original = message({ t: now - 100, text: "insulte" });
+    await commands.send(room, original);
+    await commands.edit(room, { messageId: original.id, installId: "7", text: "modifié" });
+    await commands.send(room, message({ id: "reply", userId: 8, installId: "8", text: "réponse", t: now - 20,
+      replyTo: { ...original } }));
+  }
+  const pending = commands.send(rooms.get(roomId), message({ id: "queued", t: now }));
+  assert.equal(await hide(7), true);
+  assert.equal((await pending).ok, false);
+  assert.equal(events.length, 2);
+  assert.deepEqual(events[0], [roomId, { messageIds: ["m1"] }]);
+  for (const room of rooms.values()) {
+    assert.deepEqual(room.chatMessages.map(row => row.text), ["réponse"]);
+    assert.equal(room.chatMessages[0].replyTo, undefined);
+  }
+  now += 301000;
+  await commands.send(rooms.get(roomId), message({ id: "after", t: now, text: "Après" }));
+  await h.reopen();
+  const restored = await h.repository.history({ roomId });
+  assert.deepEqual(restored.map(row => row.text), ["réponse", "Après"]);
+  assert.equal(restored[0].replyTo, undefined);
+  assert.deepEqual((await h.repository.history({ roomId: "other" })).map(row => row.text), ["réponse"]);
+  const log = (await h.repository.list({ roomId })).entries;
+  assert.equal(log.find(row => row.action === "edited").previousText, "insulte");
+  assert.equal(log.find(row => row.action === "edited").text, "modifié");
+});
+
 test("default history covers the last 24 hours", async t => {
   const now = Date.now();
   const { repository } = await setup(t, { now: () => now });
@@ -234,7 +270,8 @@ test("socket send archives authenticated identity even without an acknowledgemen
     NICK_MAX_LEN: 30,
     auditedChatCommands: commandsFor(repository), getRoom: () => room,
     emitChatSocketEvent: (_io, _roomId, event, payload) => publicEvents.push({ event, payload }),
-    requireSocketPlayerIdentity: () => ({ userId: 7, installId: "7" }),
+    requireSocketPlayerIdentity: () => ({ userId: 7, installId: "7", deviceKey: "private-installation" }),
+    getActiveModerationBan: () => null,
     isInstallIdMuted: () => false, markSocketPlayerActivity: () => false,
     checkTargetChatRateLimit: () => ({ ok: true }), censorTargetSpoilersInChatText: (_room, text) => text,
     resolveReplyPreviewFromPayload: () => null, randomUUID: () => "socket-message",
@@ -246,6 +283,7 @@ test("socket send archives authenticated identity even without an acknowledgemen
   const entry = (await repository.list({ roomId })).entries[0];
   assert.equal(entry.nick, "Tigre");
   assert.equal(entry.userId, 7);
+  assert.equal(JSON.stringify([entry, room.chatMessages, await repository.history({ roomId })]).includes("private-installation"), false);
   let result;
   await handlers["chat:edit"]({ messageId: "socket-message", text: "edited" }, response => { result = response; });
   assert.equal(result.ok, true);
@@ -256,6 +294,11 @@ test("socket send archives authenticated identity even without an acknowledgemen
   assert.equal(publicEvents[1].payload.text, undefined);
   assert.equal(publicEvents[0].payload.message.previousText, undefined);
   assert.deepEqual((await repository.list({ roomId })).entries.map(row => row.action), ["deleted", "edited", "sent"]);
+  for (const row of (await repository.list({ roomId })).entries) {
+    assert.equal((await repository.findAuthor(roomId, row.seq)).deviceKey, "private-installation");
+    assert.equal(row.deviceKey, undefined);
+  }
+  assert.equal(JSON.stringify(publicEvents).includes("private-installation"), false);
   // Sending historically accepts long messages: archiving must not truncate them.
   await handlers["chat:send"]("x".repeat(301), response => { result = response; });
   assert.equal(result.ok, true);

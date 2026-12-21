@@ -72,6 +72,33 @@ function createCommandSocket(responses = {}) {
   };
 }
 
+test("moderation removes cached messages, pending previews and quotes, including after a missed broadcast", () => {
+  const handlers = new Map();
+  const socket = { bind(next) { Object.entries(next).forEach(([key, value]) => handlers.set(key, value)); return () => handlers.clear(); } };
+  const scope = createResourceScope("moderated-chat");
+  const storage = createMemoryStorage();
+  const chat = createChatFeature({ ports: { realtime: socket }, scope }, { storage });
+  chat.start();
+  try {
+    const source = { roomId: "a", id: "x", userId: 7, text: "hidden", t: 10 };
+    const reply = { roomId: "a", id: "y", userId: 8, text: "answer", t: 11 };
+    const messages = [source, { ...reply, replyTo: source }];
+    chat.patch({ messages, replyTarget: source });
+    handlers.get("chat:messages_hidden")({ messageIds: ["x"] });
+    assert.deepEqual(chat.store.getState().messages, [reply]);
+    assert.equal(chat.store.getState().replyTarget, null);
+    const newer = { ...source, id: "new", text: "after", t: 30 };
+    chat.patch({ messages: [...messages, newer], replyTarget: source });
+    handlers.get("chat:history")([reply], { roomId: "a", reconcileThrough: 20 });
+    assert.deepEqual(chat.store.getState().messages, [reply, newer]);
+    assert.equal(chat.store.getState().replyTarget, null);
+    chat.set("messages", [source]);
+    handlers.get("chat:history")([], { roomId: "a", reconcileThrough: 20 });
+    assert.deepEqual(chat.store.getState().messages, []);
+  } finally { scope.dispose(); }
+  assert.equal(storage.getItem("gobble_chat_messages_v1"), "[]");
+});
+
 test("chat persistence ignores transient input and unread state", () => {
   const storage = createMemoryStorage();
   const scope = createResourceScope("chat-test");
@@ -209,6 +236,7 @@ test("chat feature owns realtime messages, unread counts and socket cleanup", ()
     "chat:message_delete",
     "chat:message_reaction",
     "chat:message_update",
+    "chat:messages_hidden",
     "chatMessage",
     "connect",
   ]);

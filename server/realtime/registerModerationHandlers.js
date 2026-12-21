@@ -2,6 +2,9 @@ export function registerModerationHandlers(
   socket,
   {
     MODERATION_BAN_5_MIN_MS,
+    chatAudit,
+    hideChatMessages,
+    sockets,
     appendModerationLog,
     buildModerationPayload,
     findModerationTarget,
@@ -34,8 +37,8 @@ export function registerModerationHandlers(
     });
   });
 
-  socket.on("moderation:action", (payload, cb) => {
-    const moderator = requireModerationAccess(socket, cb);
+  socket.on("moderation:action", async (payload, cb) => {
+    let moderator = requireModerationAccess(socket, cb);
     if (!moderator) return;
     const action = typeof payload?.action === "string" ? payload.action.trim() : "";
     if (action !== "kick" && action !== "ban_5m") {
@@ -49,7 +52,30 @@ export function registerModerationHandlers(
       cb?.({ ok: false, error: "invalid_room", ...buildModerationPayload(socket) });
       return;
     }
-    const target = findModerationTarget(room, payload || {});
+    const fromChat = Object.hasOwn(payload, "seq");
+    let target;
+    if (fromChat) {
+      if (!Number.isSafeInteger(payload.seq) || payload.seq <= 0 || !requestedRoomId) {
+        return cb?.({ ok: false, error: "target_not_found" });
+      }
+      let author;
+      try {
+        author = await chatAudit.findAuthor(room.id, payload.seq);
+      } catch (error) {
+        console.error("[moderation] chat author lookup failed", error.code || error.message);
+        return cb?.({ ok: false, error: "chat_archive_unavailable" });
+      }
+      moderator = requireModerationAccess(socket, cb);
+      if (!moderator) return;
+      if (!Number.isSafeInteger(author?.userId) || author.userId <= 0 ||
+          author.userId !== payload.userId || author.nick !== payload.nick) {
+        return cb?.({ ok: false, error: "target_not_found" });
+      }
+      // The archived nickname may since have been reused by a different account.
+      target = { player: author };
+    } else {
+      target = findModerationTarget(room, payload || {});
+    }
     if (!target?.player) {
       cb?.({
         ok: false,
@@ -70,6 +96,20 @@ export function registerModerationHandlers(
     ) {
       cb?.({ ok: false, error: "cannot_target_self", ...buildModerationPayload(socket) });
       return;
+    }
+    const sessions = [];
+    if (fromChat) {
+      for (const client of sockets.values()) {
+        if (Number(client.data?.authUser?.id) !== targetUserId) continue;
+        const liveRoom = getRoom(client.roomId);
+        const activeRoom = liveRoom?.players.has(client.id) ? liveRoom : getRoom(client.data?.chatRoomId);
+        if (activeRoom) sessions.push({ room: activeRoom, socketId: client.id });
+      }
+      if (action === "kick" && !sessions.length) {
+        return cb?.({ ok: false, error: "target_offline" });
+      }
+    } else {
+      sessions.push({ room, socketId: target.socketId });
     }
     const now = Date.now();
     const until = action === "ban_5m" ? now + MODERATION_BAN_5_MIN_MS : null;
@@ -93,7 +133,7 @@ export function registerModerationHandlers(
     }
     const message =
       action === "ban_5m"
-        ? "Tu as été exclu du live pendant 5 minutes par modération."
+        ? "La modération a suspendu ton accès au live et au chat pendant 5 minutes."
         : "Tu as été retiré du live par modération.";
     const notice = {
       action,
@@ -109,19 +149,27 @@ export function registerModerationHandlers(
       action,
       moderatorUserId: moderator.userId || null,
       moderator: moderator.label || "",
-      targetSocketId: target.socketId,
+      targetSocketId: sessions[0]?.socketId || null,
+      chatSeq: fromChat ? payload.seq : undefined,
+      durationMs: notice.durationMs,
       targetUserId,
       targetInstallId,
       targetNick: target.player.nick || "",
       until,
       ip: getClientIpFromSocket(socket),
     });
-    removeSocketPlayerFromRoom(room, target.socketId, notice);
+    const hiding = until && targetUserId ? hideChatMessages(targetUserId) : null;
+    for (const session of sessions) {
+      removeSocketPlayerFromRoom(session.room, session.socketId, { ...notice, roomId: session.room.id });
+    }
+    const chatHidden = hiding ? await hiding : undefined;
+    if (fromChat) return cb?.({ ok: true, action, until, chatHidden });
     cb?.({
       ok: true,
       ...buildModerationPayload(socket),
       roomId: room.id,
       action,
+      chatHidden,
       targetNick: target.player.nick || "",
       until,
       players: listModerationPlayers(room),

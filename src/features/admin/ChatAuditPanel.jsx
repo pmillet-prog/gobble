@@ -9,7 +9,7 @@ function localInput(time) {
 const formatTime = time => new Date(time).toLocaleString("fr-FR");
 const labels = { sent: "Envoyé", edited: "Modifié", deleted: "Supprimé du chat" };
 
-export default function ChatAuditPanel({ buttonClass }) {
+export default function ChatAuditPanel({ buttonClass, warnClass, dangerClass, onAction, disabled }) {
   const kernel = useApplicationKernel();
   const audit = useChatAudit(kernel.ports.realtime);
   const [range, setRange] = React.useState(() => {
@@ -62,6 +62,16 @@ export default function ChatAuditPanel({ buttonClass }) {
         </div>
         {entry.submittedText !== null && <div className="mt-2"><span className="font-semibold">Texte saisi avant le filtre anti-spoiler :</span><p className="whitespace-pre-wrap break-words">{entry.submittedText}</p></div>}
         <details className="mt-2 opacity-75"><summary>Référence du message</summary><span className="break-all">{entry.messageId}</span></details>
+        {entry.userId > 0 && onAction && (
+          <div className="mt-3 flex flex-wrap gap-1" role="group" aria-label={`Modérer ${entry.nick}, compte ${entry.userId}`}>
+            {[["kick", "Kick"], ["ban_5m", "Ban 5 min"], ["ban_permanent", "Ban permanent"]].map(([action, title]) => (
+              <button key={action} type="button" disabled={disabled} onClick={() => onAction(entry, action)}
+                className={`rounded-lg border px-2 py-1.5 font-semibold disabled:opacity-50 ${action === "kick" ? warnClass : dangerClass}`}>
+                {title}
+              </button>
+            ))}
+          </div>
+        )}
       </li>)}
     </ol>
     <div className="flex flex-wrap gap-2">
