@@ -30,6 +30,7 @@ import useChalkboardModeration from "./useChalkboardModeration.js";
 import ChalkboardModerationPreview from "./ChalkboardModerationPreview.jsx";
 import ChalkboardModerationControls from "./ChalkboardModerationControls.jsx";
 import ChalkboardMaintenanceDialog from "./ChalkboardMaintenanceDialog.jsx";
+import ChalkboardWelcomeDialog from "./ChalkboardWelcomeDialog.jsx";
 import ChalkboardLoadingIndicator from "./ChalkboardLoadingIndicator.jsx";
 import "./chalkboard.css";
 
@@ -77,6 +78,8 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [maintenanceMode, setMaintenanceMode] = React.useState(false);
+  const [welcome, setWelcome] = React.useState(false);
+  const [canContribute, setCanContribute] = React.useState(false);
   const maintenanceVersionRef = React.useRef(0);
   const [editing, setEditing] = React.useState(false);
   const [notice, setNotice] = React.useState("");
@@ -129,6 +132,7 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
         if (signal?.aborted || (!accessOnly && requestView !== viewRef.current)) return;
         if (maintenanceVersion === maintenanceVersionRef.current) setMaintenanceMode(false);
         if (accessOnly) return;
+        if (maintenanceVersion === maintenanceVersionRef.current) setCanContribute(payload.canContribute !== false);
         // A publish can retire a URL while it is loading. Try the updated
         // manifest before asking the browser to rasterize the entire board.
         if (failedStrip && payload.strips?.some(strip => strip.token === failedStrip)) {
@@ -307,6 +311,7 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
 
   const chooseTool = (tool) => {
     if (busy || loading || maintenanceMode) return;
+    if (!canContribute) { setWelcome(true); return; }
     if (editing && editor.tool === tool) return;
     if (!editing) draftWeekRef.current = snapshot.weekId;
     moderation.close();
@@ -378,6 +383,12 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
       setEditing(false);
       setNotice(hasErasures ? "Modifications enregistrées sur le tableau." : "Intervention ajoutée anonymement au tableau.");
     } catch (error) {
+      if (error?.message === "chalkboard_account_too_new") {
+        setCanContribute(false);
+        setWelcome(true);
+        setNotice("");
+        return;
+      }
       if (error?.message === "maintenance_mode") {
         maintenanceVersionRef.current += 1;
         setMaintenanceMode(true);
@@ -458,7 +469,8 @@ function ChalkboardBoard({ canPublish = false, accountId, connection, onClose, o
       /> : <ChalkboardControls editor={editor} editing={editing} busy={busy || loading || maintenanceMode} canPublish={canPublish} textOverflow={textOverflow} onTool={chooseTool} onCancel={cancelEditing} onPublish={publish}
         onEditText={() => { const element = editor.elements.find(item => item.id === editor.selectedTextId); if (element) editor.beginTextEntry({ element, viewport, worldX: element.cx, worldY: element.cy }); }} />}
     </main>
-    {maintenanceMode ? <ChalkboardMaintenanceDialog hasDraft={editor.hasDraft || !!editor.textEntry} onClose={close} /> : null}
+    {maintenanceMode ? <ChalkboardMaintenanceDialog hasDraft={editor.hasDraft || !!editor.textEntry} onClose={close} />
+      : welcome ? <ChalkboardWelcomeDialog onClose={() => setWelcome(false)} /> : null}
     </>
   );
 }

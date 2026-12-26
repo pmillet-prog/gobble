@@ -135,6 +135,7 @@ import { registerChatAuditHandlers } from "./realtime/registerChatAuditHandlers.
 import { registerModerationHandlers } from "./realtime/registerModerationHandlers.js";
 import { registerPermanentBanHandlers } from "./realtime/registerPermanentBanHandlers.js";
 import { buildModerationBanResponse, openPermanentBans } from "./moderation/permanentBans.js";
+import { configureCompetitionBans, competitionBan, isCompetitionEligible, eligibleBoards } from "./moderation/competitionEligibility.js";
 import { registerDevHandlers } from "./realtime/registerDevHandlers.js";
 import { registerAchievementDevHandlers } from "./realtime/registerAchievementDevHandlers.js";
 import { emitMaintenanceStatus } from "./realtime/emitMaintenanceStatus.js";
@@ -216,6 +217,7 @@ import {
   DAILY_SPECIAL_MODE,
   ensureDaily,
   getDailyBoard,
+  invalidateDailyChampion,
   getDailyHistory,
   getDailyHistoryWords,
   confirmDailyLaunch,
@@ -264,7 +266,8 @@ import {
   getBroadcastAdminState,
   setBroadcastMessage,
 } from "./admin/broadcastService.js";
-import { createAuthRouter } from "./auth/authRouter.js";
+import { createAuthRouter, getAuthContext, rememberInstallation } from "./auth/authRouter.js";
+import { denyGameAccess, disconnectBannedSockets, gameAccessMiddleware, gameBan, guardGamePackets, socketAccessError } from "./moderation/gameAccess.js";
 import { registerAccountAdminRoutes } from "./admin/registerAccountAdminRoutes.js";
 import { isAdminAccount } from "./admin/adminAccess.js";
 import { createConnectionAudit } from "./auth/connectionAudit.js";
@@ -279,7 +282,6 @@ import {
   avatarFaceGrant,
   consumeSocketTicket,
   findUserById,
-  getSessionByToken,
   getUserIdentityMigrationSignature,
   listDevicesForUser,
   normalizeUsername,
@@ -314,6 +316,7 @@ const persistenceClient = createPersistenceClient();
 const achievementRuntime = createAchievementRuntime({ persistence: persistenceClient, getIo: () => io,
   getWeeklyPodiums: getCompletedWeeklyVocabPodiums });
 async function loadTargetQuizPointsWithAchievements(playerKey) {
+  if (!isCompetitionEligible(playerKey)) return null;
   const result = await persistenceClient.loadTargetQuizPoints({ playerKey });
   if (!result?.achievementAwards) return result;
   const { achievementAwards, ...points } = result;
@@ -327,8 +330,9 @@ const targetQuizService = createTargetQuizService({
   loadProgress: playerKey => persistenceClient.loadTargetQuizProgress({ playerKey }),
   saveProgress: (playerKey, progress) => persistenceClient.saveTargetQuizProgress({ playerKey, progress }),
   loadPoints: loadTargetQuizPointsWithAchievements,
-  saveAnswer: payload => persistenceClient.saveTargetQuizAnswer(payload),
+  saveAnswer: payload => isCompetitionEligible(payload) ? persistenceClient.saveTargetQuizAnswer(payload) : null,
   finishPoints: async payload => {
+    if (!isCompetitionEligible(payload)) return null;
     const result = await persistenceClient.finishTargetQuizPoints(payload);
     achievementRuntime.publish(result?.achievementAwards);
     return result;
@@ -347,6 +351,7 @@ const gotusService = createGotusService({
   loadCatalog: loadGotusCatalog,
   loadProfile: userId => persistenceClient.getGotusProfile({ userId }),
   recordWin: async payload => {
+    if (!isCompetitionEligible(payload)) return { recorded: false };
     const result = await persistenceClient.recordGotusWin(payload);
     achievementRuntime.publish(result?.achievementAwards);
     const reward = result?.recorded ? result?.progression?.reward : null;
@@ -368,7 +373,7 @@ void loadGotusCatalog().catch(error => console.warn("[gotus] catalog unavailable
 void loadTargetQuizCatalog().catch(error => console.warn("[target-quiz] bank unavailable", error.message));
 const avatarObjectiveProgress = createAvatarObjectiveBatcher({
   persist: async events => {
-    const result = await persistenceClient.recordAvatarObjectives(events);
+    const result = await persistenceClient.recordAvatarObjectives(events.filter(isCompetitionEligible));
     achievementRuntime.publish(result?.achievementAwards);
     return result;
   },
@@ -451,9 +456,13 @@ app.use((req, res, next) => {
   next();
 });
 
+app.use("/api", gameAccessMiddleware({
+  readAuth: getAuthContext, getBan: getActiveModerationBan, rememberInstallation,
+}));
 app.use(
   "/api/auth",
   createAuthRouter({
+    getActiveModerationBan,
     connectionAudit,
     normalizeInstallIdRaw,
     resolveCanonicalInstallId,
@@ -470,7 +479,7 @@ app.use(
 
 registerAccountAdminRoutes(app, {
   connectionAudit,
-  getAuth: req => getAuthFromCookieHeader(req.headers.cookie),
+  getAuth: getAuthContext,
   isAdmin: user => isAdminAccount(user, getDevAccessConfig()),
   accounts: accountAdministration,
   assertOffline: ids => {
@@ -488,7 +497,7 @@ registerAccountAdminRoutes(app, {
 app.post("/api/client-crash", async (req, res) => {
   try {
     const rawReport = req?.body?.report && typeof req.body.report === "object" ? req.body.report : {};
-    const auth = await getAuthFromCookieHeader(req?.headers?.cookie);
+    const auth = await getAuthContext(req);
     const userId = Number(auth?.user?.id);
     const entry = {
       at: new Date().toISOString(),
@@ -546,7 +555,7 @@ app.get("/api/player-profile/user/:userId", async (req, res) => {
     if (!Number.isInteger(userId) || userId <= 0) {
       return res.status(400).json({ ok: false, error: "invalid_player" });
     }
-    const auth = await getAuthFromCookieHeader(req?.headers?.cookie);
+    const auth = await getAuthContext(req);
     const viewerUserId = Number(auth?.user?.id);
     const safeViewerUserId = Number.isInteger(viewerUserId) && viewerUserId > 0 ? viewerUserId : null;
     const rateKey = safeViewerUserId
@@ -897,13 +906,15 @@ async function buildWeeklyStatsResponse(topN) {
         }
       }
     }
+    const limit = payload.topN || topN || 50;
+    const extraSlots = permanentBans.list().length;
     const [vocabularyFallback, weeklyVocabularyFallback, progressBoards] = await Promise.all([
-      getVocabularyLeaderboard(payload?.topN || topN || 50),
+      getVocabularyLeaderboard(limit),
       getWeeklyVocabularyLeaderboard(payload?.weekStartTs || Date.now(), null),
       persistenceClient.getPlayerProgressBoards({
         weekStartTs: payload.weekStartTs, nextResetTs: payload.nextResetTs,
-        topN: payload.topN || topN || 50,
-        historicalGobbles: getAllTimeGobbleCandidates(payload.topN || topN || 50),
+        topN: limit, extraSlots,
+        historicalGobbles: getAllTimeGobbleCandidates(limit),
       }),
     ]);
     for (const entry of vocabularyFallback) {
@@ -1001,7 +1012,7 @@ async function buildWeeklyStatsResponse(topN) {
     });
     const filterBots = (entries) =>
       Array.isArray(entries)
-        ? entries.filter((entry) => !BOT_NICK_SET.has(entry?.nick))
+        ? entries.filter((entry) => !BOT_NICK_SET.has(entry?.nick) && isCompetitionEligible(entry))
         : [];
     const filteredBoards = {
       ...boards,
@@ -1028,13 +1039,14 @@ async function buildWeeklyStatsResponse(topN) {
     };
   return {
     ...payload,
-    boards: { ...filteredBoards, ...progressBoards.boards,
+    boards: { ...filteredBoards, ...eligibleBoards(progressBoards.boards, limit),
       presenterHits: presenterHits.getWeeklyBoard(payload.weekStartTs) },
-    allTimeBoards: progressBoards.allTimeBoards,
+    allTimeBoards: eligibleBoards(progressBoards.allTimeBoards, limit),
     trackingStartTs: { ...progressBoards.trackingStartTs, presenterHits: presenterHits.getTrackingStartTs() },
   };
 }
 
+let competitionRevision = 0;
 const weeklyStatsResponseCache = createShortLivedRequestCache({
   ttlMs: 1500,
   maxEntries: 16,
@@ -1047,7 +1059,7 @@ app.get("/api/stats/weekly", async (req, res) => {
   const topN =
     Number.isFinite(rawTop) && rawTop > 0 ? Math.min(200, Math.max(1, Math.round(rawTop))) : undefined;
   try {
-    const responsePayload = await weeklyStatsResponseCache.getOrLoad(topN ?? 50, () =>
+    const responsePayload = await weeklyStatsResponseCache.getOrLoad(`${competitionRevision}:${topN ?? 50}`, () =>
       buildWeeklyStatsResponse(topN)
     );
     return res.json(responsePayload);
@@ -1080,7 +1092,9 @@ function sanitizeDailyMode(raw) {
   return DAILY_MONSTROUS_MODE;
 }
 
-async function runDailyStartFlow({ installId, pseudo, dailyMode, launchId, stage, dateId }) {
+async function runDailyStartFlow({ installId, deviceKey, pseudo, dailyMode, launchId, stage, dateId }) {
+  const ban = competitionBan(installId, deviceKey);
+  if (ban) return buildModerationBanResponse(ban);
   if (isMaintenanceModeActive()) {
     return buildMaintenanceBlockedPayload();
   }
@@ -1097,6 +1111,7 @@ async function runDailyStartFlow({ installId, pseudo, dailyMode, launchId, stage
 }
 
 async function runDailySubmitFlow({
+  deviceKey,
   dateId = null,
   installId,
   pseudo,
@@ -1106,6 +1121,8 @@ async function runDailySubmitFlow({
   dailyMode,
   durationMs,
 }) {
+  const ban = competitionBan(installId, deviceKey);
+  if (ban) return buildModerationBanResponse(ban);
   const result = await submitDailyResult({
     dateId: typeof dateId === "string" ? dateId : null,
     installId,
@@ -1119,6 +1136,8 @@ async function runDailySubmitFlow({
   });
   if (!result?.ok) return result;
 
+  const currentBan = competitionBan(installId, deviceKey);
+  if (currentBan) return buildModerationBanResponse(currentBan);
   const dailyGobbles = Number(result?.gobbles) || 0;
   if (dailyGobbles > 0) {
     await persistenceClient.addGobblars({
@@ -1260,10 +1279,11 @@ app.post("/api/daily/start", async (req, res) => {
     return res.json({ ok: false, error: "bad_request" });
   }
   const result = await runDailyStartFlow({
-    installId, pseudo, dailyMode,
+    installId, deviceKey: identity.deviceKey, pseudo, dailyMode,
     launchId: req.body?.launchId, stage: req.body?.stage, dateId: req.body?.dateId,
   });
   if (!result.ok) {
+    if (result.error === "moderation_banned") return res.status(403).json(result);
     if (result.error === "already_played") {
       res.status(409);
     } else if (result.error === "not_ready") {
@@ -1297,6 +1317,7 @@ app.post("/api/daily/submit", async (req, res) => {
     return res.json({ ok: false, error: "bad_request" });
   }
   const result = await runDailySubmitFlow({
+    deviceKey: identity.deviceKey,
     dateId: typeof req.body?.dateId === "string" ? req.body.dateId : null,
     installId,
     pseudo,
@@ -1307,6 +1328,7 @@ app.post("/api/daily/submit", async (req, res) => {
     durationMs: req.body?.durationMs,
   });
   if (!result.ok) {
+    if (result.error === "moderation_banned") return res.status(403).json(result);
     if (result.error === "already_played") {
       res.status(409);
     } else if (result.error === "not_ready") {
@@ -1762,7 +1784,11 @@ app.get("/health", (req, res) => {
   });
 });
 
-const chalkboardService = await createPersistentChalkboard().catch(error => {
+const RUNTIME_DATA_DIR = process.env.GOBBLE_DATA_DIR
+  ? path.resolve(process.env.GOBBLE_DATA_DIR)
+  : path.join(__dirname, "../data");
+const permanentBans = await openPermanentBans(path.join(RUNTIME_DATA_DIR, "moderation.sqlite"));
+const chalkboardService = await createPersistentChalkboard({ permanentBans }).catch(error => {
   console.error("[chalkboard] persistent storage unavailable", error.message);
   return null;
 });
@@ -1779,13 +1805,13 @@ registerChalkboardRoutes({
 chalkboardExports?.start();
 
 registerWorkshopAccess(app, {
-  readAccount: async request => (await getAuthFromCookieHeader(request.headers.cookie))?.user,
+  readAccount: async request => (await getAuthContext(request)).user,
   isAllowed: areDevToolsAllowedForAccount,
 });
 
 const wheelDiagnosticRepository = createWheelDiagnosticRepository({ filename: () => path.join(RUNTIME_DATA_DIR, "wheel-diagnostics.sqlite") });
 registerWheelDiagnosticRoutes(app, {
-  readAccount: async request => (await getAuthFromCookieHeader(request.headers.cookie))?.user,
+  readAccount: async request => (await getAuthContext(request)).user,
   isAllowed: areDevToolsAllowedForAccount,
   repository: wheelDiagnosticRepository,
 });
@@ -1793,7 +1819,10 @@ registerWheelDiagnosticRoutes(app, {
 registerWheelVoteRoutes(app);
 
 registerDailyWheelRoutes(app, {
-  readAccount: async request => (await getAuthFromCookieHeader(request.headers.cookie))?.user,
+  readAccount: async request => {
+    const auth = await getAuthContext(request);
+    return auth?.user && { id: auth.user.id, deviceKey: auth.session?.deviceKey };
+  },
   persistence: persistenceClient,
   onBalance(userId, balance) {
     clearThemeProfileResponseCache(String(userId));
@@ -1822,7 +1851,9 @@ const io = new Server(server, {
 });
 
 io.use(async (socket, next) => {
-  let auth = await getAuthFromCookieHeader(socket?.handshake?.headers?.cookie);
+  let auth;
+  try { auth = await getAuthContext(socket.handshake); }
+  catch { return next(new Error("access_unavailable")); }
   let authUser = auth?.user || null;
   let authSession = auth?.session || null;
   let deviceKey = authSession?.deviceKey;
@@ -1842,13 +1873,17 @@ io.use(async (socket, next) => {
   socket.data.authUser = authUser;
   socket.data.authSession = authSession;
   socket.data.deviceKey = deviceKey || null;
+  socket.data.browserKey = auth.browserKey;
+  const denied = socketAccessError(socket, getActiveModerationBan);
+  if (denied) return next(denied);
   if (authUser) {
     await ensureUserIdentityMigration(authUser);
     if (isAccountUnderMaintenance(authUser.id) || !(await findUserById(authUser.id))) {
       return next(new Error("account_busy"));
     }
   }
-  next();
+  // A sanction can arrive during identity migration.
+  next(socketAccessError(socket, getActiveModerationBan));
 });
 
 const lagMonitor = setInterval(() => {
@@ -2086,13 +2121,9 @@ const MODERATION_BAN_5_MIN_MS = 5 * 60 * 1000;
 const TARGET_CHAT_RATE_LIMIT_WINDOW_MS = 5000;
 const TARGET_CHAT_RATE_LIMIT_MAX = 3;
 const INSTALL_ID_MAX_LEN = 128;
-const AUTH_SESSION_COOKIE_NAME = "gobble_session";
-const RUNTIME_DATA_DIR = process.env.GOBBLE_DATA_DIR
-  ? path.resolve(process.env.GOBBLE_DATA_DIR)
-  : path.join(__dirname, "../data");
 connectionAudit.start();
 server.once('close', () => { void connectionAudit.close().catch(error => console.warn('[connection-audit] close failed', error.code)); });
-const permanentBans = await openPermanentBans(path.join(RUNTIME_DATA_DIR, "moderation.sqlite"));
+configureCompetitionBans(permanentBans, normalizeInstallId);
 const chatAudit = await openChatAuditRepository(path.join(RUNTIME_DATA_DIR, "chat-audit.sqlite"), {
   retentionDays: process.env.GOBBLE_CHAT_AUDIT_RETENTION_DAYS || 30,
 });
@@ -2390,6 +2421,7 @@ function pruneModerationBans(now = Date.now()) {
 function getActiveModerationBan(identity, now = Date.now()) {
   const permanent = permanentBans.get(identity?.userId, identity?.deviceKey);
   if (permanent) return permanent;
+  if (!moderationInstallBans.size && !moderationUserBans.size) return null;
   pruneModerationBans(now);
   const installId = normalizeInstallId(identity?.installId || "");
   const userId = Number.isInteger(Number(identity?.userId)) ? String(Number(identity.userId)) : "";
@@ -2672,49 +2704,21 @@ function normalizeInstallIdRaw(raw) {
   return trimmed;
 }
 
-function parseCookieHeader(rawCookieHeader) {
-  const out = {};
-  const input = String(rawCookieHeader || "");
-  if (!input) return out;
-  for (const part of input.split(";")) {
-    const [keyRaw, ...valueParts] = part.split("=");
-    const key = String(keyRaw || "").trim();
-    if (!key) continue;
-    const rawValue = valueParts.join("=").trim();
-    try {
-      out[key] = decodeURIComponent(rawValue);
-    } catch (_) {
-      out[key] = rawValue;
-    }
-  }
-  return out;
-}
-
 function buildUserPlayerId(userId) {
   const safeUserId = Number(userId);
   if (!Number.isInteger(safeUserId) || safeUserId <= 0) return "";
   return String(safeUserId);
 }
 
-async function getAuthFromCookieHeader(rawCookieHeader) {
-  const cookies = parseCookieHeader(rawCookieHeader);
-  const token = String(cookies[AUTH_SESSION_COOKIE_NAME] || "").trim();
-  if (!token) return null;
-  try {
-    return await getSessionByToken(token);
-  } catch (_) {
-    return null;
-  }
-}
-
 async function getRequestPlayerIdentity(req) {
-  const auth = await getAuthFromCookieHeader(req?.headers?.cookie);
+  const auth = await getAuthContext(req);
   const user = auth?.user || null;
   const installId = buildUserPlayerId(user?.id);
   if (!user || !installId) return null;
   await ensureUserIdentityMigration(user);
   return {
     user,
+    deviceKey: auth.session?.deviceKey,
     userId: Number(user.id),
     installId,
   };
@@ -2722,7 +2726,14 @@ async function getRequestPlayerIdentity(req) {
 
 async function requireRequestPlayerIdentity(req, res) {
   const identity = await getRequestPlayerIdentity(req);
-  if (identity) return identity;
+  if (identity) {
+    // The first request for a profile can await a migration after the API check.
+    const { browserKey } = await getAuthContext(req);
+    const ban = gameBan(getActiveModerationBan, identity.userId, identity.deviceKey, browserKey);
+    if (!ban) return identity;
+    denyGameAccess(res, ban);
+    return null;
+  }
   res.status(401);
   res.json({ ok: false, error: "auth_required" });
   return null;
@@ -3005,7 +3016,7 @@ function getDuelCacheEntry(rawInstallId) {
 function scheduleWeeklyWinnerGobblarsGrant(rawInstallId, weekId) {
   const installId = normalizeInstallId(rawInstallId);
   const safeWeekId = String(weekId || "").trim();
-  if (!installId || !safeWeekId) return;
+  if (!installId || !safeWeekId || !isCompetitionEligible(installId)) return;
   const jobKey = `${safeWeekId}:${installId}`;
   const existing = duelWinnerGrantJobs.get(jobKey);
   if (existing) return;
@@ -3022,6 +3033,7 @@ function scheduleWeeklyWinnerGobblarsGrant(rawInstallId, weekId) {
 }
 
 function isDailyChampionInstallId(raw) {
+  if (!isCompetitionEligible(raw)) return false;
   if (isDevSelfRewardTarget("selfCrown", { installId: raw })) return true;
   const entry = getDuelCacheEntry(raw);
   return !!entry?.crowned;
@@ -3033,6 +3045,17 @@ function isDailyChampionPlayer(player) {
 }
 
 let weeklyVocabPodiumCache = { checkedAt: 0, podium: [] };
+
+function onBansChanged(userId) {
+  competitionRevision++;
+  playerProfileResponseCache.clear();
+  weeklyVocabPodiumCache.checkedAt = 0;
+  invalidateDailyChampion();
+  duelInstallCache.delete(String(userId));
+  duelCacheRefreshAt.delete(String(userId));
+  duelStatusResponseCache.clear();
+  void weeklyAvatarAuras.refresh().catch(error => console.warn("[avatar] podium refresh failed", error.message));
+}
 
 function getCachedPreviousWeeklyVocabPodium() {
   const now = Date.now();
@@ -3052,7 +3075,7 @@ function getDevWeeklyVocabPodiumRank(subject = {}) {
 }
 
 function getWeeklyVocabPodiumRankForSubject(subject = {}) {
-  if (subject?.isBot) return 0;
+  if (subject?.isBot || !isCompetitionEligible(subject)) return 0;
   const devRank = getDevWeeklyVocabPodiumRank(subject);
   if (devRank) return devRank;
   const podium = getCachedPreviousWeeklyVocabPodium();
@@ -3166,7 +3189,7 @@ function clearDuelStatusResponseCache(rawInstallId) {
 async function getCachedDuelStatus(rawInstallId, { dateId = null, force = false } = {}) {
   const installId = normalizeInstallId(rawInstallId);
   if (!installId) return getDuelStatus(rawInstallId, { dateId });
-  const key = buildDuelStatusCacheKey(installId, dateId);
+  const key = `${buildDuelStatusCacheKey(installId, dateId)}|${competitionRevision}`;
   return getCachedOrInFlight({
     cache: duelStatusResponseCache,
     inFlight: duelStatusInFlight,
@@ -4694,7 +4717,7 @@ function addMedal(room, nick, type, tournamentKey = null, tournament = room?.tou
   if (!room || !nick) return;
   if (isBotNick(room, nick)) return;
   const key = getMedalKeyForNickLookup(room, nick);
-  if (!key) return;
+  if (!key || !isCompetitionEligible(key)) return;
   const current = room.medals.get(key) || { gold: 0, silver: 0, bronze: 0 };
   room.medals.set(key, {
     gold: Math.min(9999, current.gold + (type === "gold" ? 1 : 0)),
@@ -5185,7 +5208,7 @@ function buildLiveRanking(room, roundId) {
     room.currentRound.gobbles instanceof Map ? room.currentRound.gobbles : new Map();
   const ranking = [];
   for (const player of room.players.values()) {
-    if (isStandaloneTrainingPlayer(player)) continue;
+    if (isStandaloneTrainingPlayer(player) || !isCompetitionEligible(player)) continue;
     const data = roundSubs.get(player.nick);
     const connected = isPlayerConnected(player) || isBotToken(player?.token);
     const active = connected || hasPlayerActivity(data);
@@ -5419,7 +5442,7 @@ function buildRankingUpdatePayload(room) {
 
   const ranking = [];
   for (const player of room.players.values()) {
-    if (isStandaloneTrainingPlayer(player)) continue;
+    if (isStandaloneTrainingPlayer(player) || !isCompetitionEligible(player)) continue;
     const data = roundSubs.get(player.nick);
     const connected = isPlayerConnected(player) || isBotToken(player?.token);
     const active = connected || hasPlayerActivity(data);
@@ -7865,6 +7888,7 @@ function getFullRanking(room) {
     room.currentRound.gobbles instanceof Map ? room.currentRound.gobbles : new Map();
   const ranking = [];
   for (const [nick, data] of roundSubs.entries()) {
+    if (!isCompetitionEligible(getInstallIdForNick(room, nick))) continue;
     const lookup = findPlayerByNick(room, nick);
     ranking.push({
       nick,
@@ -8306,7 +8330,7 @@ function computeOcidRoundResults(room, baseResults) {
       byNick.set(player.nick, { ...byNick.get(player.nick), roundEligible: true });
     }
   }
-  const results = Array.from(byNick.values()).map((entry) => {
+  const results = Array.from(byNick.values()).filter(isCompetitionEligible).map((entry) => {
     const score = Number(scores.get(entry.nick)) || 0;
     const detail = ensure(entry.nick);
     return {
@@ -9253,7 +9277,7 @@ function submitWordForNick(
     (scoreGobbleAllowed && isMaxPossiblePts ? 1 : 0) + (isMaxPossibleLen ? 1 : 0);
   const liveGobblarsNow = liveGobblesNow * GOBBLARS_PER_GOBBLE;
   const wheelGobble = !room.currentRound?.training && room.tournament?.wheelEnabled === true;
-  if (persistentProgressAllowed && !isBotPlayer && playerInstallId && liveGobblarsNow > 0) {
+  if (persistentProgressAllowed && !isBotPlayer && playerInstallId && liveGobblarsNow > 0 && isCompetitionEligible(playerInstallId)) {
     void persistenceClient.addGobblars({
       installId: playerInstallId,
       amount: liveGobblarsNow,
@@ -9702,7 +9726,7 @@ async function computeWeeklyVocabRankMap(atTs = Date.now(), overrides = []) {
     });
   }
 
-  const ranked = Array.from(byKey.values()).sort((a, b) => {
+  const ranked = Array.from(byKey.values()).filter(isCompetitionEligible).sort((a, b) => {
     const diff = (Number(b.weeklyVocabCount) || 0) - (Number(a.weeklyVocabCount) || 0);
     if (diff !== 0) return diff;
     const timeDiff = (Number(a.achievedAt) || 0) - (Number(b.achievedAt) || 0);
@@ -11037,6 +11061,7 @@ async function endRoundForRoom(room) {
 
   for (const [nick, data] of roundSubs.entries()) {
     await maybeYieldEndRound();
+    if (!isCompetitionEligible(getInstallIdForNick(room, nick))) continue;
     const lookup = findPlayerByNick(room, nick);
     const player = lookup?.player || null;
     const participated = hasPlayerActivity(data);
@@ -11434,6 +11459,7 @@ async function endRoundForRoom(room) {
       (room.currentRound.endsAt || Date.now()) -
       (room.currentRound.durationMs || room.config.durationMs || 0);
     const foundList = Array.from(foundAt.entries())
+      .filter(([nick]) => isCompetitionEligible(getInstallIdForNick(room, nick)))
       .map(([nick, ts]) => ({ nick, ts }))
       .sort((a, b) => {
         const d = (a.ts || 0) - (b.ts || 0);
@@ -11469,6 +11495,7 @@ async function endRoundForRoom(room) {
     const targetResults = [];
     for (const [nick] of roundSubs.entries()) {
       await maybeYieldEndRound();
+      if (!isCompetitionEligible(getInstallIdForNick(room, nick))) continue;
       const lookup = findPlayerByNick(room, nick);
       const player = lookup?.player || null;
       const { connected } = getRoundResultParticipation(player, { isBot: isBotToken(player?.token) });
@@ -11562,6 +11589,7 @@ async function endRoundForRoom(room) {
   let totalRanking = [];
   if (!isTrainingRound && t && tournamentId && t.id === tournamentId) {
     const rankingCore = Array.from(t.totals.entries())
+      .filter(([nick]) => isCompetitionEligible(getInstallIdForNick(room, nick)))
       .map(([nick, data]) => {
         const basePoints = data?.points || 0;
         const gobbles = data?.gobbles || 0;
@@ -11663,11 +11691,10 @@ async function endRoundForRoom(room) {
       tournamentSummaryAt += INFORTUNE_FINALE_INTRO_MS + INFORTUNE_FINALE_DURATION_MS + INFORTUNE_FINAL_RANKING_MS;
     }
 
-    const settleTournament = async (totalRanking) => {
-
+    const settleTournament = async (standings) => {
+      const totalRanking = standings.filter(isCompetitionEligible).map((entry, idx) => ({ ...entry, pos: idx + 1 }));
       const podium = selectTournamentPodium(totalRanking);
       const winnerNick = podium[0]?.nick || null;
-      const medalAwards = getTournamentPodiumMedalAwards(podium);
       const presenterScopeId = `tournament:${t.id}:celebration`;
       const presenterInterventions = buildTournamentCelebrationPresenterLines({
         records: t.records,
@@ -11693,7 +11720,7 @@ async function endRoundForRoom(room) {
       if (puzzle) {
         // Publish the authoritative final standings before the ceremony gate opens.
         // Keep reconnect snapshots in step with the original round result payload.
-        const finalTotals = Object.fromEntries(t.totals);
+        const finalTotals = Object.fromEntries(totalRanking.map(({ nick }) => [nick, t.totals.get(nick)]));
         Object.assign(room.lastRoundResults.payload, { tournamentSummary });
         Object.assign(room.lastRoundResults.payload.tournament, { ranking: totalRanking, totals: finalTotals });
         room.breakState.tournamentSummary = tournamentSummary;
@@ -11746,7 +11773,8 @@ async function endRoundForRoom(room) {
       const medalDelay = Math.max(0, tournamentSummaryAt - Date.now());
       setTimeout(() => {
         if (room.breakState?.breakKind !== "tournament_end") return;
-        for (const award of medalAwards) {
+        const currentPodium = selectTournamentPodium(totalRanking.filter(isCompetitionEligible));
+        for (const award of getTournamentPodiumMedalAwards(currentPodium)) {
           addMedal(room, award.nick, award.type, `${room.id}:${t.id}`, t);
         }
         emitMedals(room);
@@ -11774,6 +11802,7 @@ async function endRoundForRoom(room) {
           room.infortuneFinaleBreak?.update(finale);
         },
         onWin: (entry, outcome) => {
+          if (!isCompetitionEligible(entry)) return;
           const total = t.totals.get(entry.nick);
           if (total) t.totals.set(entry.nick, { ...total, points: (total.points || 0) + outcome.points });
           if (entry.installId && outcome.gobblars > 0) {
@@ -11854,7 +11883,7 @@ async function endRoundForRoom(room) {
       roundAwarded: Object.fromEntries(roundAwarded.entries()),
       totals: t
         ? Object.fromEntries(
-            Array.from(t.totals.entries()).map(([nick, data]) => [
+            Array.from(t.totals.entries()).filter(([nick]) => isCompetitionEligible(getInstallIdForNick(room, nick))).map(([nick, data]) => [
               nick,
               {
                 points: data?.points || 0,
@@ -11988,6 +12017,7 @@ async function endRoundForRoom(room) {
 }
 
 io.on("connection", (socket) => {
+  guardGamePackets(socket, getActiveModerationBan);
   if (infortuneTournamentEnabled(process.env)) registerInfortuneHandlers(socket, { getRoom });
   achievementRuntime.register(socket);
   registerAchievementDevHandlers(socket, { requireDevToolsAccess, getRoom });
@@ -12149,6 +12179,7 @@ io.on("connection", (socket) => {
   });
 
   registerModerationHandlers(socket, {
+    disconnectBanned: () => disconnectBannedSockets(io.sockets.sockets, getActiveModerationBan),
     MODERATION_BAN_5_MIN_MS,
     hideChatMessages,
     chatAudit,
@@ -12168,8 +12199,9 @@ io.on("connection", (socket) => {
   });
 
   registerPermanentBanHandlers(socket, {
+    disconnectBanned: () => disconnectBannedSockets(io.sockets.sockets, getActiveModerationBan),
     hideChatMessages,
-    requireModerationAccess, permanentBans, chatAudit, rooms, findModerationTarget,
+    requireModerationAccess, permanentBans, chatAudit, rooms, findModerationTarget, onBansChanged,
     listDevicesForUser, getDeviceKey: socketId => io.sockets.sockets.get(socketId)?.data?.deviceKey,
     appendModerationLog, removeSocketPlayerFromRoom,
   });

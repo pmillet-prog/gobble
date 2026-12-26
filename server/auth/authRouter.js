@@ -1,4 +1,6 @@
 import express from "express";
+import { denyGameAccess, gameBan } from "../moderation/gameAccess.js";
+import { installationKey } from "./sessionInstallation.js";
 import { registerAvatarRoutes } from "../avatars/registerAvatarRoutes.js";
 import { registerStarterGrantRoutes } from "../stats/registerStarterGrantRoutes.js";
 import { registerAccountRecoveryRoutes } from "./recovery/registerAccountRecoveryRoutes.js";
@@ -34,6 +36,8 @@ import {
 } from "./authService.js";
 
 const SESSION_COOKIE_NAME = "gobble_session";
+const INSTALLATION_COOKIE_NAME = "gobble_installation";
+const authContext = Symbol("request auth");
 const LOGIN_DELAY_MS = 400;
 const LOGIN_MAX_DELAY_MS = 4000;
 const failedLogins = new Map();
@@ -47,7 +51,7 @@ function parseCookies(rawCookieHeader) {
     const key = String(keyRaw || "").trim();
     if (!key) continue;
     const value = valueParts.join("=").trim();
-    out[key] = decodeURIComponent(value);
+    try { out[key] = decodeURIComponent(value); } catch { out[key] = value; }
   }
   return out;
 }
@@ -105,13 +109,18 @@ function sessionPayload(user) {
   };
 }
 
-async function getAuthContext(req) {
+export function rememberInstallation(req, res, key) {
+  res.append("Set-Cookie", serializeCookie(INSTALLATION_COOKIE_NAME, key, req));
+}
+
+export async function getAuthContext(req) {
+  if (req[authContext]) return req[authContext];
   const cookies = parseCookies(req.headers?.cookie);
-  const token = cookies[SESSION_COOKIE_NAME];
-  if (!token) return { session: null, user: null, token: "" };
-  const auth = await getSessionByToken(token);
-  if (!auth?.user) return { session: null, user: null, token };
-  return { session: auth.session, user: auth.user, token };
+  const token = cookies[SESSION_COOKIE_NAME] || "";
+  const auth = token ? await getSessionByToken(token) : null;
+  const key = cookies[INSTALLATION_COOKIE_NAME];
+  const browserKey = /^[a-f0-9]{64}$/.test(key || "") ? key : null;
+  return req[authContext] = { session: auth?.session || null, user: auth?.user || null, token, browserKey };
 }
 
 function getAttemptKey(req, username) {
@@ -185,6 +194,7 @@ function requireAuth(auth, res, req) {
 }
 
 export function createAuthRouter({
+  getActiveModerationBan,
   normalizeInstallIdRaw,
   resolveCanonicalInstallId,
   onAvatarPurchase,
@@ -213,7 +223,7 @@ export function createAuthRouter({
 
     if (auth.user) {
       if (auth.token) {
-        res.setHeader("Set-Cookie", serializeCookie(SESSION_COOKIE_NAME, auth.token, req));
+        res.append("Set-Cookie", serializeCookie(SESSION_COOKIE_NAME, auth.token, req));
       }
       const linked = await maybeAttachDeviceToUser({
         user: auth.user,
@@ -336,7 +346,7 @@ export function createAuthRouter({
     });
 
     const session = await createSession(attached.user.id, { rawInstallId });
-    res.setHeader("Set-Cookie", serializeCookie(SESSION_COOKIE_NAME, session.token, req));
+    res.append("Set-Cookie", serializeCookie(SESSION_COOKIE_NAME, session.token, req));
     void connectionAudit?.record(req, attached.user, rawInstallId, 'register');
     return res.json({
       ok: true,
@@ -398,7 +408,7 @@ export function createAuthRouter({
     });
 
     const session = await createSession(attached.user.id, { rawInstallId });
-    res.setHeader("Set-Cookie", serializeCookie(SESSION_COOKIE_NAME, session.token, req));
+    res.append("Set-Cookie", serializeCookie(SESSION_COOKIE_NAME, session.token, req));
     void connectionAudit?.record(req, attached.user, rawInstallId, 'claim');
     return res.json({
       ok: true,
@@ -443,6 +453,8 @@ export function createAuthRouter({
       });
     }
     clearLoginFailures(throttle.key);
+    const ban = gameBan(getActiveModerationBan, loginResult.user.id, installationKey(rawInstallId), auth.browserKey);
+    if (ban) return denyGameAccess(res, ban);
 
     const attached = await maybeAttachDeviceToUser({
       user: loginResult.user,
@@ -457,7 +469,7 @@ export function createAuthRouter({
       if (!["credentials_changed", "account_busy"].includes(error.message)) throw error;
       return res.status(401).json({ ok: false, error: "invalid_credentials" });
     }
-    res.setHeader("Set-Cookie", serializeCookie(SESSION_COOKIE_NAME, session.token, req));
+    res.append("Set-Cookie", serializeCookie(SESSION_COOKIE_NAME, session.token, req));
     void connectionAudit?.record(req, attached.user, rawInstallId, 'login');
     return res.json({
       ok: true,

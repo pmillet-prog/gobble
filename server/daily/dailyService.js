@@ -1,3 +1,4 @@
+import { isCompetitionEligible } from "../moderation/competitionEligibility.js";
 import path from "path";
 import { fileURLToPath } from "url";
 import { promises as fs } from "fs";
@@ -474,7 +475,7 @@ async function saveDailyResults(dateId, payload) {
 }
 
 function sortResults(results) {
-  return [...results].sort((a, b) => {
+  return results.filter(isCompetitionEligible).sort((a, b) => {
     const diff = (b?.score || 0) - (a?.score || 0);
     if (diff !== 0) return diff;
     const at = Number(a?.submittedAt) || 0;
@@ -1287,7 +1288,7 @@ function getDailyThresholdsByMode(payload = null) {
   };
 }
 
-function buildDailyBoardEntries(results, thresholdsByMode = {}) {
+export function buildDailyBoardEntries(results, thresholdsByMode = {}) {
   const sorted = sortResults(results);
   const maxScore = sorted.length ? Number(sorted[0]?.score) || 0 : 0;
   const palierEntries = buildPalierEntries(maxScore);
@@ -1511,7 +1512,7 @@ export async function getDailyBoard(dateId) {
     dateId: safeDateId,
     ready,
     entries: buildDailyBoardEntries(results, thresholdsByMode),
-    totalPlayers: results.length,
+    totalPlayers: results.filter(isCompetitionEligible).length,
   };
 }
 
@@ -1551,7 +1552,7 @@ export async function getDailyHistory({ days = 7 } = {}) {
     history.push({
       dateId,
       entries: boardEntries,
-      totalPlayers: results.length,
+      totalPlayers: results.filter(isCompetitionEligible).length,
     });
     const winner = boardEntries[0];
     const winnerNick = winner?.nick;
@@ -1973,6 +1974,11 @@ export async function submitDailyResult({
     ...(entry.wordReview ? { wordReview: entry.wordReview } : {}),
     board: buildDailyBoardEntries(submitState.results, thresholdsByMode),
   };
+}
+
+export function invalidateDailyChampion() {
+  lastChampionDateId = null;
+  championCache = null;
 }
 
 export async function refreshDailyChampionIfNeeded() {

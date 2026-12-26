@@ -5,6 +5,7 @@ import { pruneTimestampedBackups } from "../persistence/backupRetention.js";
 import { buildWeeklyTop3Boards, createWeeklyTop3Maps, getRoundTop3Outcomes } from "./weeklyTop3.js";
 import { getWeekStartTs, getNextResetTs } from "./parisWeek.js";
 import { buildAllTimeGobbleCandidates } from "./allTimeGobbleCandidates.js";
+import { isCompetitionEligible } from "../moderation/competitionEligibility.js";
 export { getWeekStartTs } from "./parisWeek.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -612,7 +613,7 @@ export function recordWeeklyVocabCount(playerKey, nick, weeklyVocabCount, achiev
 }
 
 function sortEntries(arr, key, asc = false) {
-  return arr.sort((a, b) => {
+  return arr.filter(isCompetitionEligible).sort((a, b) => {
     const av = a?.[key] ?? 0;
     const bv = b?.[key] ?? 0;
     if (av !== bv) {
@@ -635,7 +636,7 @@ export function getPreviousWeeklyVocabPodium(now = Date.now(), limit = 3) {
 function buildWeeklyVocabPodium(previousWeek, limit = 3) {
   if (!previousWeek?.weeklyVocab || previousWeek.weeklyVocab.size === 0) return [];
   return Array.from(previousWeek.weeklyVocab.values())
-    .filter((entry) => Number(entry?.weeklyVocabCount) > 0)
+    .filter((entry) => Number(entry?.weeklyVocabCount) > 0 && isCompetitionEligible(entry))
     .sort((a, b) => {
       const countDiff =
         (Number(b?.weeklyVocabCount) || 0) - (Number(a?.weeklyVocabCount) || 0);
@@ -884,10 +885,11 @@ export function getAllTimeGobbleCandidates(topN = 50) {
   const now = Date.now();
   if (!allTimeGobbleCandidatesCache.candidates || now - allTimeGobbleCandidatesCache.checkedAt >= 5000) {
     allTimeGobbleCandidatesCache = {
-      checkedAt: now, candidates: buildAllTimeGobbleCandidates([state, ...history.values()], 200),
+      // Cache the raw sums so a ban or revocation also works at the 200th place.
+      checkedAt: now, candidates: buildAllTimeGobbleCandidates([state, ...history.values()], null),
     };
   }
-  return allTimeGobbleCandidatesCache.candidates.slice(0, Math.min(200, Math.max(1, Math.round(Number(topN) || 50))));
+  return allTimeGobbleCandidatesCache.candidates.filter(isCompetitionEligible).slice(0, Math.min(200, Math.max(1, Math.round(Number(topN) || 50))));
 }
 
 export function getWeeklyNickForInstallId(installId) {

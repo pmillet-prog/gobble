@@ -42,6 +42,14 @@ async function fixture(t) {
   return { db, points, boards, objectives, answer, finish, read, setNow: value => { now = value; } };
 }
 
+test("worker reads extra candidates before moderation without raising the public limit", async t => {
+  const f = await fixture(t);
+  await f.db.exec("INSERT INTO player_lifetime_stats VALUES ('1', 18, 3), ('2', 9, 2), ('3', 7, 1)");
+  const request = normalizeProgressBoardsRequest({ weekStartTs: WEEK, topN: 1, extraSlots: 1 });
+  assert.equal(request.topN, 1);
+  assert.deepEqual((await f.read(request)).allTimeBoards.gobbles.map(row => row.userId), [1, 2]);
+});
+
 test("QPUG rankings reuse dated authoritative events and preserve historical profile totals", async t => {
   const f = await fixture(t);
   await f.db.run("INSERT INTO avatar_objective_progress VALUES (2, 'lepers_correct_answers', 20)");

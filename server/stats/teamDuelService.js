@@ -1,3 +1,4 @@
+import { isCompetitionEligible } from "../moderation/competitionEligibility.js";
 import path from "path";
 import { fileURLToPath } from "url";
 import { promises as fs } from "fs";
@@ -824,7 +825,7 @@ async function readWeeklyStatsForWeek(previousWeekId) {
 function sortWeeklyRecordEntries(entries, valueKey, asc = false) {
   return [...(Array.isArray(entries) ? entries : [])]
     .filter((entry) => entry && typeof entry === "object")
-    .filter((entry) => !BOT_NICK_SET.has(entry?.nick))
+    .filter((entry) => !BOT_NICK_SET.has(entry?.nick) && isCompetitionEligible(entry))
     .sort((a, b) => {
       const diff = (Number(b?.[valueKey]) || 0) - (Number(a?.[valueKey]) || 0);
       if (diff !== 0) return asc ? -diff : diff;
@@ -1299,7 +1300,7 @@ function getActiveTeamCounts(week) {
   for (const [rawInstallId, active] of Object.entries(actionsByInstallId)) {
     if (!active) continue;
     const installId = normalizeInstallId(rawInstallId);
-    if (!installId) continue;
+    if (!installId || !isCompetitionEligible(installId)) continue;
     const team = teamByInstallId[installId];
     if (!TEAM_VALUES.includes(team)) continue;
     counts[team] += 1;
@@ -1411,6 +1412,7 @@ async function buildWeeklyContributorsByTeam(week) {
     ...Object.keys(inferredObjectivePointsByInstall),
   ]);
   for (const installId of allInstallIds) {
+    if (!isCompetitionEligible(installId)) continue;
     const entry = contributions[installId];
     const team = entry?.team || week?.teamByInstallId?.[installId] || null;
     if (!TEAM_VALUES.includes(team)) continue;
@@ -1649,7 +1651,7 @@ export async function recordDailyBattleFromEntries(dateId, entries) {
   const weekId = getWeekIdFromDateId(safeDateId);
   const teamByInstallId = {};
   const playerEntries = Array.isArray(entries)
-    ? entries.filter((entry) => entry && !entry.isPalier && entry.installId)
+    ? entries.filter((entry) => entry && !entry.isPalier && entry.installId && isCompetitionEligible(entry))
     : [];
   for (const entry of playerEntries) {
     const installId = normalizeInstallId(entry.installId);
@@ -1666,7 +1668,9 @@ export async function recordDailyBattleFromEntries(dateId, entries) {
 
 export async function getDailyBattleResult(dateId) {
   const safeDateId = parseDateId(dateId) ? dateId : getParisDateId();
-  return state.dailyBattles?.[safeDateId] || null;
+  const battle = state.dailyBattles?.[safeDateId];
+  if (!battle) return null;
+  return { ...battle, ignoredInstallIds: (battle.ignoredInstallIds || []).filter(isCompetitionEligible) };
 }
 
 export async function annotateEntriesWithTeam(entries, { dateId = null, weekId = null } = {}) {
@@ -1693,6 +1697,7 @@ export async function getTeamForInstall(installId, { weekId = null, dateId = nul
 }
 
 export async function isInstallCrowned(installId, weekId = null) {
+  if (!isCompetitionEligible(installId)) return false;
   const safeInstallId = normalizeInstallId(installId);
   if (!safeInstallId) return false;
   const resolvedWeekId = weekId || getParisWeekId();

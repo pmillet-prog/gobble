@@ -2,8 +2,9 @@ import { installationBanMessage, permanentBanMessage } from "../moderation/perma
 import { installationKey } from "../auth/sessionInstallation.js";
 
 export function registerPermanentBanHandlers(socket, {
+  disconnectBanned,
   requireModerationAccess, permanentBans, chatAudit, rooms, findModerationTarget, hideChatMessages,
-  appendModerationLog, removeSocketPlayerFromRoom, getDeviceKey, listDevicesForUser,
+  appendModerationLog, removeSocketPlayerFromRoom, getDeviceKey, listDevicesForUser, onBansChanged,
 }) {
   socket.on("moderation:permanent-bans", (_payload, cb) => {
     if (typeof cb !== "function" || !requireModerationAccess(socket, cb)) return;
@@ -52,6 +53,7 @@ export function registerPermanentBanHandlers(socket, {
       const now = Date.now();
       const ban = await permanentBans.ban(target, moderator.userId, now);
       if (!ban) return cb({ ok: false, error: "already_banned" });
+      onBansChanged?.(ban.userId);
       appendModerationLog({
         t: now, action: ban.action, banId: ban.id, until: null,
         installationBlocked: ban.installationBlocked,
@@ -69,6 +71,7 @@ export function registerPermanentBanHandlers(socket, {
           });
         }
       }
+      disconnectBanned?.();
       cb({ ok: true, installationBlocked: ban.installationBlocked, chatHidden: await hiding });
     } catch (error) {
       console.error("[moderation] permanent ban failed", error.code || error.message);
@@ -84,6 +87,7 @@ export function registerPermanentBanHandlers(socket, {
       const now = Date.now();
       const ban = await permanentBans.revoke(payload?.userId, payload?.id, moderator.userId, now);
       if (!ban) return cb({ ok: false, error: "ban_not_found" });
+      onBansChanged?.(ban.userId);
       appendModerationLog({
         t: now, action: "unban", banId: ban.id, targetUserId: ban.userId, targetNick: ban.nick,
         moderatorUserId: moderator.userId, moderator: moderator.label, durationMs: now - ban.createdAt,

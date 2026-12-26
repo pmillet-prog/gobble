@@ -1,3 +1,4 @@
+import { isCompetitionEligible } from '../moderation/competitionEligibility.js';
 import { infortunePlayerKey } from '../../shared/infortunePlateaus.js';
 import { INFORTUNE_BONUS_GOBBLARS } from '../../shared/infortuneWheel.js';
 
@@ -8,7 +9,7 @@ export function createWheelBonusReward({ players, persistence, roomId, roundId, 
   const awarded = new Set();
   return (id, result) => {
     const player = accounts.get(id);
-    if (!player?.installId || result?.sector?.kind !== 'bonus' || awarded.has(id)) return;
+    if (!player?.installId || !isCompetitionEligible(player) || result?.sector?.kind !== 'bonus' || awarded.has(id)) return;
     awarded.add(id);
     return Promise.resolve().then(() => persistence.addGobblars({ installId: player.installId,
       amount: INFORTUNE_BONUS_GOBBLARS, reason: 'infortune_bonus',

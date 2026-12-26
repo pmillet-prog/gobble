@@ -4,18 +4,29 @@ import { randomUUID } from "node:crypto";
 import { createChalkboardService } from "./chalkboardService.js";
 import { openChalkboardRepository } from "./chalkboardRepository.js";
 import { createChalkboardViews } from "./chalkboardViews.js";
+import { applyPendingRemoval } from "./pendingRemoval.js";
 import { CHALKBOARD_BOARD } from "../../shared/chalkboardRules.js";
 
 export async function createPersistentChalkboard({
   dataDir = process.env.GOBBLE_DATA_DIR || fileURLToPath(new URL("../../data/", import.meta.url)),
-  now = () => Date.now(), repository, ...options
+  now = () => Date.now(), repository, permanentBans, ...options
 } = {}) {
   const store = repository || await openChalkboardRepository(path.join(dataDir, "chalkboard.sqlite"));
   const core = createChalkboardService({ ...options, now });
+  try {
+    const saved = await store.load();
+    if (saved) {
+      core.restoreState(saved);
+      if (permanentBans) {
+        const moderated = await applyPendingRemoval({ dataDir, permanentBans, store, state: saved, now });
+        if (moderated !== saved) core.restoreState(moderated);
+      }
+    } else await store.save(null, core.exportState(), now());
+  } catch (error) {
+    await store.close();
+    throw error;
+  }
   const views = createChalkboardViews();
-  const saved = await store.load();
-  if (saved) core.restoreState(saved);
-  else await store.save(null, core.exportState(), now());
   let queue = Promise.resolve();
   const exclusive = operation => {
     const result = queue.then(operation);

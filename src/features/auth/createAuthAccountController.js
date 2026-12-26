@@ -3,6 +3,7 @@ import {
   normalizeAuthUsernameInput,
 } from "../../components/auth/authFormModel.js";
 import { reportMaintenanceResponse } from "../connection/maintenanceResponse.js";
+import { reportGameBan } from "./gameAccess.js";
 
 const AUTH_STATUS_ENDPOINT = "/api/auth/status";
 const AUTH_REQUEST_TIMEOUT_MS = 8000;
@@ -160,6 +161,7 @@ async function postAuthJson(
       body: payload !== null ? JSON.stringify(payload) : undefined,
     });
     const parsed = await readJsonResponseLoose(res);
+    if (res.status === 403) reportGameBan(parsed.data);
     reportMaintenanceResponse(res.status, parsed.raw);
     return {
       ok: !!(res.ok && parsed?.data && typeof parsed.data === "object" && parsed.data.ok !== false),
@@ -283,6 +285,7 @@ async function refreshAuthStatus({ silent = false } = {}) {
       installId: deviceInstallId,
     }, { timeoutMs: AUTH_STATUS_TIMEOUT_MS });
     const payload = response.data || {};
+    if (payload.error === "moderation_banned") return payload;
     if (!response.ok) throw new Error("auth_status_unavailable");
     if (response.ok) {
       setAccountNotice((prev) => (prev === ACCOUNT_SERVER_BUSY_MESSAGE ? "" : prev));

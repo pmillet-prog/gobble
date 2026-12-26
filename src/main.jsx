@@ -3,6 +3,7 @@ import { getNativeHost } from "./features/mobile/nativeHost.js";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import GameAccessBoundary from "./features/auth/GameAccessBoundary.jsx";
 import AppCrashBoundary from "./components/AppCrashBoundary.jsx";
 import {
   buildCrashReport,
@@ -117,7 +118,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
         <React.Suspense fallback={<p role="status">Chargement…</p>}>
           <PasswordResetPage token={passwordResetLink.token} />
         </React.Suspense>
-      ) : <App />}
+      ) : <GameAccessBoundary><App /></GameAccessBoundary>}
     </AppCrashBoundary>
   </React.StrictMode>
 );

@@ -1,3 +1,4 @@
+import { isCompetitionEligible } from "../moderation/competitionEligibility.js";
 import { isScoreRecordEligibleRound } from "./roundRecordPolicy.js";
 import { getTrophyRewards } from "../../shared/trophyCatalog.js";
 
@@ -40,6 +41,7 @@ export function createAchievementRuntime({ persistence, getIo, getWeeklyPodiums,
     return guarded;
   }
   async function record(userId, events, room, progress = null) {
+    if (!isCompetitionEligible(userId)) return [];
     const round = room.currentRound;
     const startedAt = round.startsAt ?? (round.endsAt - (round.durationMs || room.config?.durationMs || 0));
     const awards = await persistence.achievementCollection({ action: "record", userId, events,
@@ -131,7 +133,9 @@ export function createAchievementRuntime({ persistence, getIo, getWeeklyPodiums,
   }
   async function weeklyRecap(weekStartTs) {
     await weeklyTask;
-    return persistence.achievementCollection({ action: "weeklyRecap", weekStartTs });
+    const recap = await persistence.achievementCollection({ action: "weeklyRecap", weekStartTs });
+    return recap.map(row => ({ ...row, recipients: row.recipients.filter(isCompetitionEligible) }))
+      .filter(row => row.recipients.length);
   }
   const bootstrap = () => persistence.achievementCollection({ action: "bootstrap" });
   function reconcileWeekly(period) {
@@ -141,7 +145,7 @@ export function createAchievementRuntime({ persistence, getIo, getWeeklyPodiums,
     weeklyTask = weeklyTask.then(async () => {
       for (const entry of podiums) {
         const userId = userIdOf(entry.installId);
-        if (!userId) continue;
+        if (!userId || !isCompetitionEligible(userId)) continue;
         const id = [null, "weekly_gold", "weekly_silver", "weekly_bronze"][entry.rank];
         const awards = await persistence.achievementCollection({ action: "record", userId,
           events: [{ id, eventKey: `week:${entry.weekStartTs}` }],

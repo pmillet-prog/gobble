@@ -2,6 +2,7 @@ export function registerModerationHandlers(
   socket,
   {
     MODERATION_BAN_5_MIN_MS,
+    disconnectBanned,
     chatAudit,
     hideChatMessages,
     sockets,
@@ -133,7 +134,7 @@ export function registerModerationHandlers(
     }
     const message =
       action === "ban_5m"
-        ? "La modération a suspendu ton accès au live et au chat pendant 5 minutes."
+        ? "La modération a suspendu ton accès à Gobble pendant 5 minutes."
         : "Tu as été retiré du live par modération.";
     const notice = {
       action,
@@ -162,6 +163,7 @@ export function registerModerationHandlers(
     for (const session of sessions) {
       removeSocketPlayerFromRoom(session.room, session.socketId, { ...notice, roomId: session.room.id });
     }
+    if (until) disconnectBanned?.();
     const chatHidden = hiding ? await hiding : undefined;
     if (fromChat) return cb?.({ ok: true, action, until, chatHidden });
     cb?.({

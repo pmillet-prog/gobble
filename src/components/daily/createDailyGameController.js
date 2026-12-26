@@ -242,6 +242,7 @@ async function startDailyGame(requestedMode = DAILY_SPECIAL_MODE, e) {
     setDailyStartError(code === "already_played"
       ? getDailyModeDefinition(modeToStart).alreadyPlayedLabel
       : code === "maintenance_mode" ? "Maintenance en cours"
+      : code === "moderation_banned" ? "La modération a bloqué définitivement ton accès aux défis quotidiens."
       : code === "date_changed" ? "Le jour a changé. Actualisez les grilles."
       : "La grille n’a pas pu démarrer. Réessayez maintenant.");
     console.warn("[daily/start]", code);
@@ -416,7 +417,9 @@ async function submitDailyScore() {
     applyDailySubmitSuccess(data);
   } catch (err) {
     if (!isSubmitSessionCurrent()) return;
-    const msg = err?.message === "already_played" ? "Déjà joué" : "Erreur";
+    const msg = err?.message === "already_played" ? "Déjà joué"
+      : err?.message === "moderation_banned" ? "La modération a bloqué définitivement ton accès aux défis quotidiens."
+      : "Erreur";
     setDailySubmitError(msg);
     fetchDailyStatus();
     fetchDailyBoard();

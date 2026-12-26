@@ -53,7 +53,7 @@ async function handleJob(type, payload) {
   if (type === "saveTargetQuizAnswer") return saveTargetQuizAnswer(payload);
   if (type === "getPlayerProgressBoards") {
     const result = await getPlayerProgressBoards(payload);
-    const achievementPoints = await achievementCollectionJob({ action: "leaderboard", topN: payload?.topN });
+    const achievementPoints = await achievementCollectionJob({ action: "leaderboard", topN: payload?.topN, extraSlots: payload?.extraSlots });
     return achievementPoints === null ? result : { ...result, allTimeBoards: { ...result.allTimeBoards, achievementPoints } };
   }
   if (type === "recordAvatarObjectives") return avatarInventory.objectives.recordBatch(payload);

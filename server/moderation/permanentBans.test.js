@@ -39,6 +39,28 @@ test("permanent bans survive reopening, reject duplicates and stale revocations"
     const next = await db.ban(target, 1, 4000);
     assert.equal(await db.revoke(7, ban.id, 1, 5000), null);
     assert.deepEqual(db.list(), [next]);
+    const keys = ["first", "second"].map(installationKey);
+    await assert.rejects(db.extendInstallations(7, ban.id, keys, "test"), /ban_not_found/);
+    await assert.rejects(db.extendInstallations(7, next.id, [keys[0], ""], "test"), /invalid_installation/);
+    assert.equal(db.get(8, keys[0]), undefined);
+    await db.extendInstallations(7, next.id, [...keys, keys[0]], "test");
+    await db.extendInstallations(7, next.id, keys, "test");
+    await db.close();
+    db = await openPermanentBans(file);
+    assert.equal(db.get(7).id, next.id);
+    assert.equal(db.get(7).installationCount, 2);
+    assert.equal(db.get(7).installationBlocked, true);
+    assert.equal(JSON.stringify(db.list()).includes(keys[0]), false);
+    for (const key of keys) assert.equal(db.get(8, key).installationOnly, true);
+    assert.equal(db.get(8, installationKey("unrelated")), undefined);
+    const shared = await db.ban({ userId: 9, nick: "Shared", deviceKey: keys[0] }, 1, 6000);
+    await db.revoke(7, next.id, 1, 7000);
+    assert.equal(db.get(8, keys[0]).installationOnly, true);
+    assert.equal(db.get(8, keys[1]), undefined);
+    await db.revoke(9, shared.id, 1, 8000);
+    await db.close();
+    db = await openPermanentBans(file);
+    for (const key of keys) assert.equal(db.get(8, key), undefined);
   } finally {
     try {
       await db?.close();

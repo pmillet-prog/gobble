@@ -1,5 +1,8 @@
+import { reportGameBan } from "../auth/gameAccess.js";
+
 async function readJson(response) {
   const payload = await response.json().catch(() => ({}));
+  if (response.status === 403) reportGameBan(payload);
   if (response.ok && payload?.ok !== false) return payload;
   const error = new Error(payload?.error || `http_${response.status}`);
   error.status = response.status;

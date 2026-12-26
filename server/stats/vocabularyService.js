@@ -1,3 +1,4 @@
+import { excludedCompetitionIds, isCompetitionEligible } from "../moderation/competitionEligibility.js";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs/promises";
@@ -331,31 +332,13 @@ export async function getVocabularySnapshot(installId) {
     const countUpdatedAt = Number(countRow?.updatedAt) || 0;
     const updatedAt = Math.max(profileUpdatedAt, countUpdatedAt);
     const nick = typeof profile?.nick === "string" ? profile.nick.trim() : "";
-    let rank = null;
-    let totalPlayers = 0;
-    if (count > 0) {
-      const higherRow = await runWithBusyRetry(() =>
-        db.get(
-          "SELECT COUNT(1) AS c FROM vocab_counts WHERE count > ?",
-          count
-        )
-      );
-      const totalRow = await runWithBusyRetry(() =>
-        db.get(
-          "SELECT COUNT(1) AS c FROM vocab_counts WHERE count > 0"
-        )
-      );
-      const higher = Number(higherRow?.c) || 0;
-      totalPlayers = Number(totalRow?.c) || 0;
-      rank = higher + 1;
-    } else {
-      const totalRow = await runWithBusyRetry(() =>
-        db.get(
-          "SELECT COUNT(1) AS c FROM vocab_counts WHERE count > 0"
-        )
-      );
-      totalPlayers = Number(totalRow?.c) || 0;
-    }
+    const standings = await runWithBusyRetry(() => db.get(
+      `SELECT COUNT(*) AS total, SUM(count > ?) AS higher FROM vocab_counts
+       WHERE count > 0 AND installId NOT IN (SELECT value FROM json_each(?))`,
+      count, JSON.stringify(excludedCompetitionIds())
+    ));
+    const totalPlayers = Number(standings?.total) || 0;
+    const rank = count > 0 && isCompetitionEligible(safeInstallId) ? Number(standings?.higher || 0) + 1 : null;
     return {
       exists: !!profile || !!countRow,
       nick,
@@ -488,9 +471,10 @@ export async function getVocabularyLeaderboard(limit = 50) {
         `SELECT c.installId, c.count, c.updatedAt, p.nick
          FROM vocab_counts c
          LEFT JOIN vocab_profiles p ON p.installId = c.installId
+         WHERE c.installId NOT IN (SELECT value FROM json_each(?))
          ORDER BY c.count DESC, c.updatedAt ASC
          LIMIT ?`,
-        safeLimit
+        JSON.stringify(excludedCompetitionIds()), safeLimit
       )
     );
     if (!Array.isArray(rows)) return [];

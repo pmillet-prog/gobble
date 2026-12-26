@@ -74,7 +74,7 @@ export function registerPlayerProgressHandlers(
         return;
       }
       const result = await runDailyStartFlow({
-        installId, pseudo, dailyMode,
+        installId, deviceKey: identity.deviceKey, pseudo, dailyMode,
         launchId: payload?.launchId, stage: payload?.stage, dateId: payload?.dateId,
       });
       if (!result || typeof result !== "object") {
@@ -100,6 +100,7 @@ export function registerPlayerProgressHandlers(
         return;
       }
       const result = await runDailySubmitFlow({
+        deviceKey: identity.deviceKey,
         dateId: typeof payload?.dateId === "string" ? payload.dateId : null,
         installId,
         pseudo,

@@ -53,6 +53,11 @@ export function createWeeklyAvatarAuras({ getDb, runWrite, loadCatalog, now = Da
   }
   return {
     ensure,
+    async refresh() {
+      if (inFlight) await inFlight.catch(() => {});
+      current = null;
+      return ensure();
+    },
     start({ getPeriod, onUpdate = () => {} }) {
       source = getPeriod; onChange = onUpdate; running = true;
       void tick();

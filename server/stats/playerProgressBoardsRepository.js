@@ -1,7 +1,7 @@
 import { getWeekStartTs, getNextResetTs } from "./parisWeek.js";
 import { createGotusStatsRepository } from "./gotusStatsRepository.js";
 
-export function normalizeProgressBoardsRequest({ weekStartTs, nextResetTs, topN, historicalGobbles } = {}, now = Date.now()) {
+export function normalizeProgressBoardsRequest({ weekStartTs, nextResetTs, topN, historicalGobbles, extraSlots } = {}, now = Date.now()) {
   const start = Number.isFinite(weekStartTs) ? getWeekStartTs(weekStartTs) : getWeekStartTs(now);
   const end = Number.isFinite(nextResetTs) && nextResetTs > start
     ? nextResetTs : getNextResetTs(start);
@@ -13,6 +13,7 @@ export function normalizeProgressBoardsRequest({ weekStartTs, nextResetTs, topN,
     }
   }
   return { weekStartTs: start, nextResetTs: end, topN: limit,
+    ...(Number.isSafeInteger(extraSlots) && extraSlots > 0 ? { extraSlots } : {}),
     historicalGobbles: [...historic].map(([userId, gobbles]) => ({ userId, gobbles }))
       .sort((a, b) => b.gobbles - a.gobbles || a.userId - b.userId).slice(0, limit) };
 }
@@ -44,7 +45,9 @@ export function createPlayerProgressBoardsRepository({ getDb }) {
   async function read(rawRequest) {
     const request = normalizeProgressBoardsRequest(rawRequest);
     const db = await init();
-    const { weekStartTs, nextResetTs, topN, historicalGobbles } = request;
+    const { weekStartTs, nextResetTs, historicalGobbles } = request;
+    // The main thread filters the current bans after reading the worker cache.
+    const topN = request.topN + (request.extraSlots || 0);
     const [qpugAnswers, targetQuizPoints, allQpugAnswers, allTargetQuizPoints, gobbles, doubleGobbles, qpugEpoch, targetQuizEpoch, historicGobbles, gotusBoards] = await Promise.all([
       db.all(`SELECT ${identity}, COUNT(*) AS correctCount
         FROM avatar_objective_events e JOIN users u ON u.id = e.user_id
@@ -67,7 +70,7 @@ export function createPlayerProgressBoardsRepository({ getDb }) {
         FROM historic h JOIN users u ON u.id = h.user_id
         LEFT JOIN player_lifetime_stats s ON s.installId = CAST(u.id AS TEXT)`,
       ...historicalGobbles.flatMap(row => [row.userId, row.gobbles])) : [],
-      gotus.boards(request),
+      gotus.boards({ ...request, topN }),
     ]);
     const gobbleTotals = new Map();
     for (const row of [...gobbles, ...historicGobbles]) {

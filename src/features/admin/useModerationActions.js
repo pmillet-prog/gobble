@@ -53,18 +53,18 @@ export function useModerationActions(tab, onRefresh) {
     const kick = action === "kick";
     const question = kick
       ? `Déconnecter ${label(target)} du live et du chat ? Le joueur pourra se reconnecter immédiatement.`
-      : `Bannir ${label(target)} du live et du chat pendant 5 minutes à partir de maintenant ? Ses anciens messages resteront masqués après le ban.`;
+      : `Suspendre tout accès à Gobble pour ${label(target)} pendant 5 minutes ? Ses anciens messages resteront masqués après le ban.`;
     if (!window.confirm(question)) return;
     const { userId, nick, seq, roomId } = target;
     request("moderation:action", { action, userId, nick, seq, roomId },
       kick ? `${label(target)} a été déconnecté.` : `${label(target)} a été banni pour 5 minutes.`, onRefresh);
   }
   function ban(target) {
-    if (!window.confirm(`Bannir définitivement ${label(target)} du live et du chat dans toutes les salles ? Ses anciens messages resteront masqués.\n\nL’installation utilisée sera également bloquée si elle est identifiable, y compris pour les autres comptes qui l’utilisent. Tu pourras lever la sanction dans « Bannis ».`)) return;
+    if (!window.confirm(`Bannir définitivement ${label(target)} de tout le jeu ? Ses anciens messages resteront masqués.\n\nL’installation utilisée sera également bloquée si elle est identifiable, y compris pour les autres comptes qui l’utilisent. Tu pourras lever la sanction dans « Bannis ».`)) return;
     const { userId, nick, socketId, seq, roomId } = target;
     request("moderation:permanent-ban", { userId, nick, socketId, seq, roomId },
       result => result.installationBlocked
-        ? `${label(target)} et son installation sont bannis du live et du chat.`
+        ? `L’accès à Gobble est bloqué pour ${label(target)} et son installation.`
         : `${label(target)} a été banni. Seul le compte est bloqué car l’installation n’a pas pu être identifiée.`, onRefresh);
   }
   function unban(target) {

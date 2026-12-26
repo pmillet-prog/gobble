@@ -12,5 +12,5 @@ export function buildAllTimeGobbleCandidates(weeks, topN = 50) {
   }
   return [...totals].map(([userId, gobbles]) => ({ userId, gobbles }))
     .sort((a, b) => b.gobbles - a.gobbles || a.userId - b.userId)
-    .slice(0, Math.min(200, Math.max(1, Math.round(Number(topN) || 50))));
+    .slice(0, topN === null ? undefined : Math.min(200, Math.max(1, Math.round(Number(topN) || 50))));
 }

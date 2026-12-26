@@ -126,6 +126,8 @@ test("weekly awards are unique by completed week and rollback includes both coun
   const request = { userId: 1, events: [{ id: "weekly_gold", eventKey: "week:1" }] };
   await repository.record(request);
   await repository.record(request);
+  assert.deepEqual(await repository.record({ ...request, userId: 2 }), []);
+  assert.deepEqual(await repository.record({ userId: 1, events: [{ id: "weekly_silver", eventKey: "week:1" }] }), []);
   await repository.record({ ...request, events: [{ id: "weekly_gold", eventKey: "week:2" }] });
   assert.equal((await repository.snapshot(1)).counts.weekly_gold, 2);
   await db.exec("CREATE TRIGGER reject_achievement BEFORE INSERT ON achievement_events_v2 BEGIN SELECT RAISE(ABORT,'test rollback'); END");

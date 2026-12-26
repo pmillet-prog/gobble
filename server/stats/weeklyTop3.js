@@ -1,3 +1,5 @@
+import { isCompetitionEligible } from "../moderation/competitionEligibility.js";
+
 export const WEEKLY_TOP3_ROUND_TYPES = Object.freeze([
   "normal",
   "speed",
@@ -56,6 +58,7 @@ export function getRoundTop3Outcomes(roundType, results) {
 export function buildWeeklyTop3Boards(maps, topN) {
   return Object.fromEntries(WEEKLY_TOP3_ROUND_TYPES.map((type) => [type,
     Array.from(maps[type].values())
+      .filter(isCompetitionEligible)
       .sort((a, b) => {
         // Compare the fractions before any display rounding.
         const ratioDiff = b.top3Count * a.roundsPlayed - a.top3Count * b.roundsPlayed;

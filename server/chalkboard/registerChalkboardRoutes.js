@@ -1,6 +1,13 @@
 import { createChalkboardService } from "./chalkboardService.js";
 import { registerChalkboardArchiveRoutes } from "./registerChalkboardArchiveRoutes.js";
 
+const ACCOUNT_AGE_MS = 10 * 24 * 60 * 60 * 1000;
+
+export function canContributeToChalkboard(identity, now = Date.now()) {
+  const createdAt = identity?.user?.createdAt;
+  return !!identity?.userId && Number.isSafeInteger(createdAt) && createdAt > 0 && now - createdAt >= ACCOUNT_AGE_MS;
+}
+
 function setJsonHeaders(res) {
   res.set("Content-Type", "application/json; charset=utf-8");
   res.set("Cache-Control", "no-store");
@@ -78,6 +85,7 @@ export function registerChalkboardRoutes({
     const snapshot = await service.getSnapshot(req.params?.board, identity);
     if (!snapshot.ok) return res.status(404).json(snapshot);
     const canModerate = !!identity && isModerator(identity);
+    const canContribute = canContributeToChalkboard(identity);
     const canUndoDelete = canModerate && await service.canUndoDeletion(snapshot.board, identity);
     const requestedRevision = Number(req.query?.revision);
     const requestedWeekId = String(req.query?.weekId || "");
@@ -92,18 +100,22 @@ export function registerChalkboardRoutes({
         weekId: snapshot.weekId,
         revision: snapshot.revision,
         unchanged: true,
+        canContribute,
         canModerate,
         canUndoDelete,
       });
     }
     const data = req.query?.view === "1" && service.views ? service.views.describe(snapshot) : snapshot;
-    return res.json({ ...data, canModerate, canUndoDelete });
+    return res.json({ ...data, canContribute, canModerate, canUndoDelete });
   });
 
   router.post("/api/chalkboard/:board/interventions", async (req, res) => {
     setJsonHeaders(res);
     const identity = await requireRequestIdentity(req, res);
     if (!identity || blockDuringMaintenance(res)) return;
+    if (!canContributeToChalkboard(identity)) {
+      return res.status(403).json({ ok: false, error: "chalkboard_account_too_new" });
+    }
     const result = await service.addIntervention(req.params?.board, req.body, identity);
     if (!result.ok) return res.status(result.error === "erasure_forbidden" ? 403 : result.error === "stale_week" ? 409 : 400).json(result);
     return res.status(201).json(result);

@@ -587,7 +587,7 @@ export async function getPublicPlayerProfileByUserId(
     },
     vocabulary: {
       count: finiteInt(vocabulary?.count),
-      rank: Number.isFinite(Number(vocabulary?.rank)) ? Number(vocabulary.rank) : null,
+      rank: vocabulary?.rank != null && Number.isFinite(Number(vocabulary.rank)) ? Number(vocabulary.rank) : null,
       totalPlayers: finiteInt(vocabulary?.totalPlayers),
       updatedAt: finiteInt(vocabulary?.updatedAt),
     },

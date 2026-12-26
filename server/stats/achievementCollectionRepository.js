@@ -32,6 +32,12 @@ export function createAchievementCollectionRepository({ getDb, catalog = TROPHY_
         if (!definition || definition.acquisition === "cumulative" || typeof event.eventKey !== "string"
           || !event.eventKey || event.eventKey.length > 240) continue;
         if (definition.repeat === "weekly" && earnedAt <= activation) continue;
+        // A replay after moderation must not grant an occupied place again or
+        // give a second medal for the same week to an existing recipient.
+        if (definition.repeat === "weekly" && event.eventKey.startsWith("week:") &&
+            await db.get(`SELECT 1 FROM achievement_events_v2 WHERE event_key=? AND delta>0
+              AND trophy_id IN ('weekly_gold','weekly_silver','weekly_bronze')
+              AND (user_id=? OR trophy_id=?) LIMIT 1`, event.eventKey, userId, event.id)) continue;
         const granted = await grantAchievement(db, { userId, id: event.id, eventKey: event.eventKey, roundId, earnedAt });
         if (granted) awards.push(granted);
       }
@@ -97,7 +103,7 @@ export function createAchievementCollectionRepository({ getDb, catalog = TROPHY_
       return [{ id, recipients }];
     });
   }
-  async function leaderboard(topN = 50) {
+  async function leaderboard(topN = 50, extraSlots = 0) {
     if (!catalog.every(item => Number.isFinite(item.points) && item.points >= 0)) return null;
     const db = await init();
     const values = catalog.map(item => [item.id, item.categoryId || item.id,
@@ -113,7 +119,8 @@ export function createAchievementCollectionRepository({ getDb, catalog = TROPHY_
         SUM(CASE WHEN o.tier_rank=o.best_tier THEN o.count*o.points ELSE 0 END) AS points,
         SUM(o.count) AS totalCount
       FROM owned o JOIN users u ON u.id=o.user_id
-      GROUP BY u.id ORDER BY points DESC,totalCount DESC,u.id LIMIT ?`, ...values.flat(), Math.min(200, Math.max(1, integer(topN))));
+      GROUP BY u.id ORDER BY points DESC,totalCount DESC,u.id LIMIT ?`, ...values.flat(),
+      Math.min(200, Math.max(1, integer(topN))) + Math.max(0, integer(extraSlots)));
   }
   return { init, bootstrap, record, snapshot, pending, acknowledge, roundAwards, weeklyRecap, leaderboard };
 }
